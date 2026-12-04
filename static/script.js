@@ -1,5 +1,14 @@
-
-
+function useNewVersion(event) {
+    event.preventDefault();
+    try {
+        localStorage.setItem('darts.version', 'current');
+    } catch (error) {
+        console.error('Не удалось сохранить выбор версии.', error);
+        alert('Не удалось сохранить выбор версии. Проверьте память браузера.');
+        return;
+    }
+    window.location.assign(event.currentTarget.href);
+}
 
 $(document).ready(function () {
     loadData();

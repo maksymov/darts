@@ -9,7 +9,19 @@
     getItem(key) { try { return localStorage.getItem(key); } catch (_) { return null; } },
     setItem(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
   };
-  let game = null, gameDeleted = false;
+  const welcomeKey = 'darts.release-welcome.v1';
+  let showWelcome = false, welcomeStorageError = false;
+  try {
+    if (localStorage.getItem(welcomeKey) === null) {
+      showWelcome = ['players','curr_game','circles','theme','darts.v2','darts.players.v1','darts.effects','darts.commentator']
+        .some(key => localStorage.getItem(key) !== null);
+      if (!showWelcome) localStorage.setItem(welcomeKey, 'seen');
+    }
+  } catch (error) {
+    console.error('Не удалось сохранить состояние приветствия.', error);
+    welcomeStorageError = true;
+  }
+  let game = null, gameDeleted = false, gameWasMigrated = false;
   try {
     const raw = storage.getItem('darts.v2');
     // Keep an explicit deletion marker so legacy data is not re-imported.
@@ -17,9 +29,10 @@
     const saved = JSON.parse(raw);
     if (G.valid(saved)) game = saved;
   } catch (_) {}
-  if (!game && !gameDeleted) game = G.migrate(storage);
+  if (!game && !gameDeleted) { game = G.migrate(storage); gameWasMigrated = !!game; }
   const savedPlayersKey = 'darts.players.v1';
-  let savedPlayers = [], savedPlayersAvailable = true, playerIdSequence = 0, playerStorageError = false;
+  const legacyPlayersImportKey = 'darts.players.legacy-import.v1';
+  let savedPlayers = [], savedPlayersAvailable = true, playerIdSequence = 0, playerStorageError = false, legacyPlayersError = false;
   const isDefaultName = name => /^Игрок \d+$/i.test(name.trim());
   function newSavedPlayer(p) {
     let id;
@@ -39,8 +52,13 @@
     const raw = localStorage.getItem(savedPlayersKey);
     if (raw === null) {
       if (game) {
+        const names = new Set();
         game.players.forEach(p => {
-          if (!isDefaultName(p.name)) p.profileId = newSavedPlayer(p).id;
+          const name = p.name.trim();
+          if (name && !isDefaultName(name) && !names.has(name)) {
+            p.profileId = newSavedPlayer(p).id;
+            names.add(name);
+          }
         });
         if (!storage.setItem(savedPlayersKey, JSON.stringify(savedPlayers))) playerStorageError = true;
       }
@@ -52,6 +70,46 @@
   } catch (_) {
     savedPlayersAvailable = false;
     playerStorageError = true;
+  }
+  if (savedPlayersAvailable) {
+    try {
+      if (localStorage.getItem(legacyPlayersImportKey) === null) {
+        const raw = localStorage.getItem('players');
+        if (raw !== null) {
+          const legacyPlayers = JSON.parse(raw);
+          if (!Array.isArray(legacyPlayers) || !legacyPlayers.every(p => p && typeof p.name === 'string')) throw new Error('Invalid legacy players');
+          const names = new Set(savedPlayers.map(p => p.name.trim()));
+          const original = savedPlayers.slice();
+          legacyPlayers.forEach(p => {
+            const name = p.name.trim();
+            if (!name || isDefaultName(name) || names.has(name)) return;
+            newSavedPlayer({name, avatar:p.avatar});
+            names.add(name);
+          });
+          if (savedPlayers.length !== original.length) {
+            try { localStorage.setItem(savedPlayersKey, JSON.stringify(savedPlayers)); }
+            catch (error) { savedPlayers = original; throw error; }
+          }
+          localStorage.setItem(legacyPlayersImportKey, 'done');
+        }
+      }
+      if (gameWasMigrated) {
+        const available = savedPlayers.slice();
+        game.players.forEach(p => {
+          if (p.profileId) {
+            const index = available.findIndex(saved => saved.id === p.profileId);
+            if (index >= 0) available.splice(index, 1);
+            return;
+          }
+          if (isDefaultName(p.name)) return;
+          const index = available.findIndex(saved => saved.name.trim() === p.name.trim());
+          if (index >= 0) p.profileId = available.splice(index, 1)[0].id;
+        });
+      }
+    } catch (error) {
+      console.error('Не удалось перенести игроков из предыдущей версии.', error);
+      legacyPlayersError = true;
+    }
   }
   let view = 'home', buffer = '', historyExpanded = false, gameHistoryEntry = false, leavingGameHistory = false;
   let theme = storage.getItem('theme') || 'dark';
@@ -323,19 +381,23 @@
     document.querySelector('.dialog').classList.toggle('match-card-dialog',type==='card');
     document.querySelector('.dialog').classList.toggle('name-dialog',type==='name');
     document.querySelector('.dialog').classList.toggle('help-dialog',type==='help');
+    document.querySelector('.dialog').classList.toggle('settings-dialog',type==='settings');
+    document.querySelector('.dialog').classList.toggle('version-dialog',type==='version-confirm'||type==='release-welcome');
     if($('modal').hidden)returnFocus=token(document.activeElement);
     modalType=type||'';modalData=data||{};
     $('dialog-title').textContent=title;$('dialog-content').innerHTML=html;$('modal').hidden=false;
     $('main').setAttribute('aria-hidden','true');
-    document.querySelectorAll('body > header,body > main,body > footer,body > .remote-hint').forEach(el=>el.inert=true);
+    document.querySelectorAll('body > header,body > main,body > footer').forEach(el=>el.inert=true);
     document.body.style.overflow='hidden';
     const first=controls($('dialog-content'))[0];if(first)first.focus();else focusTo('close|||');
   }
   function closeModal() {
+    if(modalType==='release-welcome' && !storage.setItem(welcomeKey,'seen')) welcomeStorageError=true;
     if(modalType==='card')releaseCard();
-    document.querySelector('.dialog').classList.remove('match-card-dialog','name-dialog','native-name-input','help-dialog');
+    document.querySelector('.dialog').classList.remove('match-card-dialog','name-dialog','native-name-input','help-dialog','settings-dialog','version-dialog');
     $('modal').hidden=true;modalType='';modalData={};$('main').removeAttribute('aria-hidden');
     document.querySelectorAll('[inert]').forEach(el=>el.inert=false);document.body.style.overflow='';focusTo(returnFocus);
+    if(welcomeStorageError){toast('Не удалось сохранить настройки в памяти браузера.');welcomeStorageError=false;}
   }
   function confirmAction(title,text,action) { openModal(title,`<p>${esc(text)}</p><div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="${action}">Да, продолжить</button></div>`,'confirm'); }
   function nameDialog(index,source,pendingPlayer) {
@@ -355,7 +417,7 @@
     openModal(title,`<label class="field-label" for="dialog-number">${type==='custom'?'Стартовый счёт от 1 до 9999':'Очки за ход: от 0 до 180'}</label><label class="score-display"><input id="dialog-number" aria-label="${type==='custom'?'Стартовый счёт':'Исправленный результат'}" inputmode="none" maxlength="${type==='custom'?4:3}" value="${value}" readonly></label>${keypadHTML(true)}<div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="save-number">Сохранить</button></div>${type==='edit'?'<button class="undo-button" data-action="edit-bust">Отметить как перебор</button>':''}`,type,data);
   }
   function settingsDialog() {
-    openModal('Ваше табло',`<p>Выберите оформление. Управление стрелками доступно в любой теме.</p><span class="field-label">Цветовая схема</span><div class="settings-choices">${[['dark','Тёмная'],['light','Светлая'],['auto','Системная']].map(([v,t])=>`<button data-action="theme" data-value="${v}" class="${theme===v?'selected':''}" aria-pressed="${theme===v}">${t}</button>`).join('')}</div><div class="menu-stack"><button data-action="effects" aria-pressed="${effects}">Анимации и конфетти: ${effects?'вкл.':'выкл.'}</button><button data-action="commentator" aria-pressed="${commentator}">Ишак-комментатор: ${commentator?'вкл.':'выкл.'}</button></div>`,'settings');
+    openModal('Ваше табло',`<span class="field-label">Цветовая схема</span><div class="settings-choices">${[['dark','Тёмная'],['light','Светлая'],['auto','Системная']].map(([v,t])=>`<button data-action="theme" data-value="${v}" class="${theme===v?'selected':''}" aria-pressed="${theme===v}">${t}</button>`).join('')}</div><div class="menu-stack"><button data-action="effects" aria-pressed="${effects}">Анимации и конфетти: ${effects?'вкл.':'выкл.'}</button><button data-action="commentator" aria-pressed="${commentator}">Ишак-комментатор: ${commentator?'вкл.':'выкл.'}</button><button data-action="legacy-version">Перейти на предыдущую версию →</button></div>`,'settings');
   }
   function numpadHelp() {
     const keys=[
@@ -374,7 +436,7 @@
       <text x="420" y="117">Enter</text><text x="420" y="138">X01: записать ход</text><text x="420" y="159">Секторы: попадание</text>
       <path d="M415 150 H392 M398 144 L392 150 L398 156"/>
     </g>`;
-    openModal('Физический нампад',`<p>Подключите USB- или Bluetooth-нампад и управляйте игрой с него.</p><div class="numpad-help-wide">${svg('0 0 640 207',annotations)}</div><div class="numpad-help-narrow">${svg('240 0 150 195','')}<div><p><strong>← Цифры 0–9</strong><br>X01: ввести очки</p><p><strong>← Enter</strong><br>X01: записать ход<br>Секторы: попадание</p><p><strong>← Точка / запятая</strong><br>Передать ход; в X01 — без введённых очков</p></div></div><div class="help-actions"><button data-action="help">← Назад</button><button class="primary" data-action="close">Понятно</button></div>`,'help');
+    openModal('Физический нампад',`<p>Подключите USB- или Bluetooth-нампад.</p><div class="numpad-help-wide">${svg('0 0 640 207',annotations)}</div><div class="numpad-help-narrow">${svg('240 0 150 195','')}<div><p><strong>← Цифры 0–9</strong><br>X01: ввести очки</p><p><strong>← Enter</strong><br>X01: записать ход<br>Секторы: попадание</p><p><strong>← Точка / запятая</strong><br>Передать ход; в X01 — без введённых очков</p></div></div><div class="help-actions"><button data-action="help">← Назад</button><button class="primary" data-action="close">Понятно</button></div>`,'help');
   }
   function savedPlayersDialog() {
     openModal('Сохранённые игроки',`<p>Имена хранятся только в этом браузере. Выберите игрока для партии или измените его данные.</p><div class="saved-manage-list">${savedPlayers.map(p=>{
@@ -547,13 +609,19 @@
     if(action==='close'){closeModal();return;}
     if(action==='home'){if(!$('modal').hidden)closeModal();goHome();return;}
     if(action==='settings'){settingsDialog();return;}
+    if(action==='legacy-version'){openModal('Предыдущая версия',`<p>Она будет открываться при следующих посещениях. Партии двух версий хранятся отдельно; несохранённый ввод будет потерян.</p><div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="confirm-legacy-version">Да, продолжить</button></div>`,'version-confirm');return;}
+    if(action==='confirm-legacy-version'){
+      if(!persist())return;
+      if(!storage.setItem('darts.version','legacy')){toast('Не удалось сохранить выбор версии. Проверьте память браузера.');return;}
+      location.assign('../legacy/');return;
+    }
     if(action==='match-card'){openMatchCard();return;}
     if(action==='download-card'){downloadCard();return;}
     if(action==='share-card'){shareCard();return;}
     if(action==='commentator'){commentator=!commentator;storage.setItem('darts.commentator',String(commentator));if(!commentator)hideMobileComment();render();settingsDialog();focusTo(token(button));return;}
     if(action==='theme'){theme=value;storage.setItem('theme',theme);applyTheme();settingsDialog();focusTo(token(button));return;}
     if(action==='effects'){effects=!effects;storage.setItem('darts.effects',String(effects));settingsDialog();focusTo(token(button));return;}
-    if(action==='help'){openModal('Играйте с любого экрана',`<p>Стрелки пульта могут двигать указатель или выбирать кнопки — это зависит от телевизора.</p><div class="help-row"><strong>Пульт / мышь</strong><span>Наведите указатель и нажмите OK или кнопку мыши</span></div><div class="help-row"><strong>Стрелки / Tab</strong><span>Выбирают кнопки, если браузер передаёт нажатия приложению</span></div><div class="help-row"><strong>OK / Enter</strong><span>Нажатие; в игре по секторам — попадание</span></div><div class="help-row"><strong>Назад / Esc</strong><span>Закрыть окно, очистить ввод или вернуться к выбору игры</span></div><div class="help-row"><strong>Цифры 0–9</strong><span>Ввод очков в X01</span></div><div class="help-row"><strong>Точка на нампаде</strong><span>Передать ход; в X01 — без введённых очков</span></div><div class="help-actions"><button data-action="numpad-help">Схема нампада →</button><button class="primary" data-action="close">Понятно</button></div>`,'help');return;}
+    if(action==='help'){openModal('Играйте с любого экрана',`<p>Стрелки пульта могут двигать указатель или выбирать кнопки.</p><div class="help-rows"><div class="help-row"><strong>Пульт / мышь</strong><span>Наведите указатель и нажмите OK или кнопку мыши</span></div><div class="help-row"><strong>Стрелки / Tab</strong><span>Выбирают кнопки, если браузер получает нажатия</span></div><div class="help-row"><strong>OK / Enter</strong><span>Нажатие; в секторах — попадание</span></div><div class="help-row"><strong>Назад / Esc</strong><span>Закрыть окно, очистить ввод или выйти из игры</span></div><div class="help-row"><strong>Цифры 0–9</strong><span>Ввод очков в X01</span></div><div class="help-row"><strong>Точка на нампаде</strong><span>Передать ход; в X01 — без введённых очков</span></div></div><div class="help-footer"><div class="help-actions"><button data-action="numpad-help">Схема нампада →</button><button class="primary" data-action="close">Понятно</button></div><nav class="help-links" aria-label="Ссылки проекта"><a href="https://github.com/maksymov/darts" target="_blank" rel="noopener">GitHub ↗</a><a href="https://vk.com/maksymov.vlad" target="_blank" rel="noopener" aria-label="Автор ВКонтакте">ВК ↗</a><a href="https://t.me/MaKcuMoB" target="_blank" rel="noopener">Telegram ↗</a></nav></div>`,'help');return;}
     if(action==='numpad-help'){numpadHelp();return;}
     if(action==='about'){openModal('Дартс. Ваш домашний клуб.',`<p>Счёт для игр с друзьями, без регистрации. Текущая партия хранится только в этом браузере.</p><div class="menu-stack"><a href="https://github.com/maksymov/darts" target="_blank" rel="noopener">Код проекта на GitHub ↗</a><a href="https://vk.com/maksymov.vlad" target="_blank" rel="noopener">Автор ВКонтакте ↗</a><a href="https://t.me/MaKcuMoB" target="_blank" rel="noopener">Написать автору ↗</a><a href="https://yoomoney.ru/to/410011276146968" target="_blank" rel="noopener">Поддержать проект ↗</a></div>`,'about');return;}
     if(action==='mode'){draft.mode=value;draft.total=Number(button.dataset.total);render(token(button));return;}
@@ -717,8 +785,13 @@
   // Preserve current state before the browser or the device goes into the background.
   document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();});
   applyTheme();render();if(game)persist();if(playerStorageError)toast('Не удалось загрузить или сохранить список игроков. Проверьте память браузера.');
+  else if(legacyPlayersError)toast('Не удалось перенести игроков из предыдущей версии. Проверьте данные и память браузера.');
+  if(showWelcome)openModal('Дартс обновился!',`<p>Мы обновили интерфейс: играть стало удобнее на телефоне и телевизоре, появились сохранённые игроки и карточка матча.</p><p>Если вам привычнее прежний интерфейс, включите предыдущую версию в настройках ⚙.</p><button class="primary submit-score" data-action="close">Понятно</button>`,'release-welcome');
+  else if(welcomeStorageError){toast('Не удалось сохранить настройки в памяти браузера.');welcomeStorageError=false;}
   if('serviceWorker' in navigator && (location.protocol==='https:'||['localhost','127.0.0.1','::1'].includes(location.hostname))) {
-    let registration, reloading = false, hadController = !!navigator.serviceWorker.controller;
+    let registration, reloading = false, controller = navigator.serviceWorker.controller;
+    const controlsRegistration = () => registration && registration.active && navigator.serviceWorker.controller &&
+      navigator.serviceWorker.controller.scriptURL === registration.active.scriptURL;
     const notice = $('update-notice');
     const showUpdate = () => { notice.hidden = false; };
     $('update-reload').addEventListener('click', () => {
@@ -731,18 +804,22 @@
     });
     navigator.serviceWorker.addEventListener('controllerchange',()=>{
       if (reloading) location.reload();
-      else if (hadController) showUpdate();
-      hadController = true;
+      else if (controller && navigator.serviceWorker.controller && controller.scriptURL === navigator.serviceWorker.controller.scriptURL) showUpdate();
+      controller = navigator.serviceWorker.controller;
     });
-    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
+    if(location.pathname.startsWith('/beta/')) {
+      navigator.serviceWorker.register('../sw.js',{updateViaCache:'none'})
+        .catch(error=>console.error('Не удалось подготовить предыдущую версию:',error));
+    }
+    navigator.serviceWorker.register(location.pathname.startsWith('/beta/')?'./sw.js':'../sw.js',{updateViaCache:'none'})
       .then(reg => {
         registration = reg;
         const check = () => reg.update().catch(error=>console.error('Не удалось проверить обновление:',error));
-        if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
+        if (reg.waiting && controlsRegistration()) showUpdate();
         reg.addEventListener('updatefound', () => {
           const worker = reg.installing;
           if (worker) worker.addEventListener('statechange', () => {
-            if (worker.state === 'installed' && navigator.serviceWorker.controller) showUpdate();
+            if (worker.state === 'installed' && controlsRegistration()) showUpdate();
           });
         });
         check();
