@@ -272,6 +272,7 @@
   function openModal(title,html,type,data) {
     if(modalType==='card')releaseCard();
     document.querySelector('.dialog').classList.toggle('match-card-dialog',type==='card');
+    document.querySelector('.dialog').classList.toggle('name-dialog',type==='name');
     if($('modal').hidden)returnFocus=token(document.activeElement);
     modalType=type||'';modalData=data||{};
     $('dialog-title').textContent=title;$('dialog-content').innerHTML=html;$('modal').hidden=false;
@@ -282,7 +283,7 @@
   }
   function closeModal() {
     if(modalType==='card')releaseCard();
-    document.querySelector('.dialog').classList.remove('match-card-dialog','native-name-input');
+    document.querySelector('.dialog').classList.remove('match-card-dialog','name-dialog','native-name-input');
     $('modal').hidden=true;modalType='';modalData={};$('main').removeAttribute('aria-hidden');
     document.querySelectorAll('[inert]').forEach(el=>el.inert=false);document.body.style.overflow='';focusTo(returnFocus);
   }
