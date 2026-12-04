@@ -9,9 +9,15 @@
     getItem(key) { try { return localStorage.getItem(key); } catch (_) { return null; } },
     setItem(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
   };
-  let game = null;
-  try { const saved = JSON.parse(storage.getItem('darts.v2')); if (G.valid(saved)) game = saved; } catch (_) {}
-  if (!game) game = G.migrate(storage);
+  let game = null, gameDeleted = false;
+  try {
+    const raw = storage.getItem('darts.v2');
+    // Keep an explicit deletion marker so legacy data is not re-imported.
+    gameDeleted = raw === 'null';
+    const saved = JSON.parse(raw);
+    if (G.valid(saved)) game = saved;
+  } catch (_) {}
+  if (!game && !gameDeleted) game = G.migrate(storage);
   const savedPlayersKey = 'darts.players.v1';
   let savedPlayers = [], savedPlayersAvailable = true, playerIdSequence = 0, playerStorageError = false;
   const isDefaultName = name => /^Игрок \d+$/i.test(name.trim());
@@ -251,7 +257,7 @@
     resizeTimer = setTimeout(fitPlayers, 100);
   });
   function homeHTML() {
-    const resume = game ? `<div class="resume-banner"><span class="avatar" aria-hidden="true">${G.winner(game) ? '🏆' : '↗'}</span><div><strong>${G.winner(game) ? 'Последняя партия' : 'Ваша партия ждёт'}</strong><p>${esc(modeName(game))} · ${game.players.length} ${plural(game.players.length,'игрок','игрока','игроков')} · ${game.turns.length} ${game.mode==='sectors'?plural(game.turns.length,'событие','события','событий'):plural(game.turns.length,'ход','хода','ходов')}</p></div><button id="resume" class="primary" data-action="resume">${G.winner(game) ? 'Посмотреть итог' : 'Продолжить игру'} →</button></div>` : '';
+    const resume = game ? `<div class="resume-banner"><span class="avatar" aria-hidden="true">${G.winner(game) ? '🏆' : '↗'}</span><div><strong>${G.winner(game) ? 'Последняя партия' : 'Ваша партия ждёт'}</strong><p>${esc(modeName(game))} · ${game.players.length} ${plural(game.players.length,'игрок','игрока','игроков')} · ${game.turns.length} ${game.mode==='sectors'?plural(game.turns.length,'событие','события','событий'):plural(game.turns.length,'ход','хода','ходов')}</p></div><button id="resume" class="primary" data-action="resume">${G.winner(game) ? 'Посмотреть итог' : 'Продолжить игру'} →</button>${!G.finished(game)?'<button class="icon-button resume-delete" data-action="delete-game" aria-label="Удалить незавершённую партию" title="Удалить партию">×</button>':''}</div>` : '';
     const modes = [{mode:'sectors',total:501,title:'По секторам',sub:'Путь от 1 до яблочка',symbol:'◎'},{mode:'x01',total:301,title:'Быстрая партия',sub:'Разминка или первый матч',symbol:'301'},{mode:'x01',total:501,title:'Классика',sub:'Большая игра до нуля',symbol:'501'}];
     const available = savedPlayers.filter(p => !draft.players.some(player => player.profileId === p.id));
     const savedSection = savedPlayers.length ? `<div class="saved-players"><div class="saved-players-heading"><strong>Добавить из сохранённых</strong><button class="text-button" data-action="saved-players">Все игроки · ${savedPlayers.length}</button></div>${available.length ? `<div class="saved-player-list">${available.slice(0,4).map(p=>`<button class="saved-player" data-action="select-saved" data-player="${esc(p.id)}" aria-label="Добавить ${esc(p.name)}"><span aria-hidden="true">${esc(p.avatar)}</span><span>${esc(p.name)}</span><span aria-hidden="true">＋</span></button>`).join('')}</div>` : '<p>Все сохранённые игроки уже в игре.</p>'}</div>` : '';
@@ -316,6 +322,7 @@
     if(modalType==='card')releaseCard();
     document.querySelector('.dialog').classList.toggle('match-card-dialog',type==='card');
     document.querySelector('.dialog').classList.toggle('name-dialog',type==='name');
+    document.querySelector('.dialog').classList.toggle('help-dialog',type==='help');
     if($('modal').hidden)returnFocus=token(document.activeElement);
     modalType=type||'';modalData=data||{};
     $('dialog-title').textContent=title;$('dialog-content').innerHTML=html;$('modal').hidden=false;
@@ -326,7 +333,7 @@
   }
   function closeModal() {
     if(modalType==='card')releaseCard();
-    document.querySelector('.dialog').classList.remove('match-card-dialog','name-dialog','native-name-input');
+    document.querySelector('.dialog').classList.remove('match-card-dialog','name-dialog','native-name-input','help-dialog');
     $('modal').hidden=true;modalType='';modalData={};$('main').removeAttribute('aria-hidden');
     document.querySelectorAll('[inert]').forEach(el=>el.inert=false);document.body.style.overflow='';focusTo(returnFocus);
   }
@@ -349,6 +356,25 @@
   }
   function settingsDialog() {
     openModal('Ваше табло',`<p>Выберите оформление. Управление стрелками доступно в любой теме.</p><span class="field-label">Цветовая схема</span><div class="settings-choices">${[['dark','Тёмная'],['light','Светлая'],['auto','Системная']].map(([v,t])=>`<button data-action="theme" data-value="${v}" class="${theme===v?'selected':''}" aria-pressed="${theme===v}">${t}</button>`).join('')}</div><div class="menu-stack"><button data-action="effects" aria-pressed="${effects}">Анимации и конфетти: ${effects?'вкл.':'выкл.'}</button><button data-action="commentator" aria-pressed="${commentator}">Ишак-комментатор: ${commentator?'вкл.':'выкл.'}</button></div>`,'settings');
+  }
+  function numpadHelp() {
+    const keys=[
+      [245,5,32,32,'Num'],[281,5,32,32,'/'],[317,5,32,32,'×'],[353,5,32,32,'−'],
+      [245,43,32,32,'7'],[281,43,32,32,'8'],[317,43,32,32,'9'],[353,43,32,70,'+'],
+      [245,81,32,32,'4'],[281,81,32,32,'5'],[317,81,32,32,'6'],
+      [245,119,32,32,'1'],[281,119,32,32,'2'],[317,119,32,32,'3'],[353,119,32,70,'Enter'],
+      [245,157,68,32,'0'],[317,157,32,32,'.']
+    ].map(([x,y,w,h,label])=>`<g class="numpad-key ${/^\d$/.test(label)?'numpad-digit':label==='Enter'?'numpad-enter':label==='.'?'numpad-decimal':''}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5"/><text x="${x+w/2}" y="${y+h/2}" dominant-baseline="central" text-anchor="middle">${label}</text></g>`).join('');
+    const svg=(viewBox,details)=>`<svg viewBox="${viewBox}" role="img" aria-label="Схема физического нампада: цифры вводят очки в X01, Enter записывает ход в X01 или отмечает попадание в секторах, точка передаёт ход.">${keys}${details}</svg>`;
+    const annotations=`<g class="numpad-notes">
+      <text x="4" y="46">Цифры 0–9</text><text x="4" y="67">X01: ввести очки</text>
+      <path d="M170 58 H237 M230 52 L237 58 L230 64"/>
+      <text x="4" y="143">Точка / запятая</text><text x="4" y="164">Передать ход</text><text x="4" y="185">X01: без введённых очков</text>
+      <path d="M180 169 H207 V201 H333 V193 M327 198 L333 192 L339 198"/>
+      <text x="420" y="117">Enter</text><text x="420" y="138">X01: записать ход</text><text x="420" y="159">Секторы: попадание</text>
+      <path d="M415 150 H392 M398 144 L392 150 L398 156"/>
+    </g>`;
+    openModal('Физический нампад',`<p>Подключите USB- или Bluetooth-нампад и управляйте игрой с него.</p><div class="numpad-help-wide">${svg('0 0 640 207',annotations)}</div><div class="numpad-help-narrow">${svg('240 0 150 195','')}<div><p><strong>← Цифры 0–9</strong><br>X01: ввести очки</p><p><strong>← Enter</strong><br>X01: записать ход<br>Секторы: попадание</p><p><strong>← Точка / запятая</strong><br>Передать ход; в X01 — без введённых очков</p></div></div><div class="help-actions"><button data-action="help">← Назад</button><button class="primary" data-action="close">Понятно</button></div>`,'help');
   }
   function savedPlayersDialog() {
     openModal('Сохранённые игроки',`<p>Имена хранятся только в этом браузере. Выберите игрока для партии или измените его данные.</p><div class="saved-manage-list">${savedPlayers.map(p=>{
@@ -527,7 +553,8 @@
     if(action==='commentator'){commentator=!commentator;storage.setItem('darts.commentator',String(commentator));if(!commentator)hideMobileComment();render();settingsDialog();focusTo(token(button));return;}
     if(action==='theme'){theme=value;storage.setItem('theme',theme);applyTheme();settingsDialog();focusTo(token(button));return;}
     if(action==='effects'){effects=!effects;storage.setItem('darts.effects',String(effects));settingsDialog();focusTo(token(button));return;}
-    if(action==='help'){openModal('Играйте с любого экрана',`<p>Телефон, планшет, компьютер или телевизор — все действия доступны кнопками.</p><div class="help-row"><strong>Стрелки ↑ ↓ ← →</strong><span>Перемещают фокус</span></div><div class="help-row"><strong>OK / Enter</strong><span>Нажимают кнопку; во время игры по секторам засчитывают попадание</span></div><div class="help-row"><strong>Назад / Esc</strong><span>Закрывают окно или открывают главное меню</span></div><div class="help-row"><strong>Цифры 0–9</strong><span>Вводят очки в X01</span></div><div class="help-row"><strong>Точка на нампаде</strong><span>В секторах передаёт ход; в X01 переключает игрока без записи хода</span></div><div class="help-row"><strong>Tab / Shift + Tab</strong><span>Следующий / предыдущий элемент</span></div><p style="margin-top:18px">Для ввода используйте клавиатуру приложения. Если браузер использует стрелки для указателя, переключите пульт в режим навигации. Кнопка браузера «Назад» может работать по правилам самого телевизора.</p><button class="primary submit-score" data-action="close">Понятно</button>`,'help');return;}
+    if(action==='help'){openModal('Играйте с любого экрана',`<p>Стрелки пульта могут двигать указатель или выбирать кнопки — это зависит от телевизора.</p><div class="help-row"><strong>Пульт / мышь</strong><span>Наведите указатель и нажмите OK или кнопку мыши</span></div><div class="help-row"><strong>Стрелки / Tab</strong><span>Выбирают кнопки, если браузер передаёт нажатия приложению</span></div><div class="help-row"><strong>OK / Enter</strong><span>Нажатие; в игре по секторам — попадание</span></div><div class="help-row"><strong>Назад / Esc</strong><span>Закрыть окно, очистить ввод или вернуться к выбору игры</span></div><div class="help-row"><strong>Цифры 0–9</strong><span>Ввод очков в X01</span></div><div class="help-row"><strong>Точка на нампаде</strong><span>Передать ход; в X01 — без введённых очков</span></div><div class="help-actions"><button data-action="numpad-help">Схема нампада →</button><button class="primary" data-action="close">Понятно</button></div>`,'help');return;}
+    if(action==='numpad-help'){numpadHelp();return;}
     if(action==='about'){openModal('Дартс. Ваш домашний клуб.',`<p>Счёт для игр с друзьями, без регистрации. Текущая партия хранится только в этом браузере.</p><div class="menu-stack"><a href="https://github.com/maksymov/darts" target="_blank" rel="noopener">Код проекта на GitHub ↗</a><a href="https://vk.com/maksymov.vlad" target="_blank" rel="noopener">Автор ВКонтакте ↗</a><a href="https://t.me/MaKcuMoB" target="_blank" rel="noopener">Написать автору ↗</a><a href="https://yoomoney.ru/to/410011276146968" target="_blank" rel="noopener">Поддержать проект ↗</a></div>`,'about');return;}
     if(action==='mode'){draft.mode=value;draft.total=Number(button.dataset.total);render(token(button));return;}
     if(action==='custom-total'){numberDialog('Свой стартовый счёт',draft.total,'custom');return;}
@@ -579,6 +606,13 @@
     }
     if(action==='start'){if(game&&game.turns.length&&!G.winner(game))confirmAction('Начать новую партию?','Сохранённая партия будет заменена. Можно отменить и продолжить её.','confirm-start');else startGame();return;}
     if(action==='confirm-start'){closeModal();startGame();return;}
+    if(action==='delete-game'){
+      openModal('Удалить партию?','<p>Партия и её результаты будут удалены. Сохранённые игроки останутся.</p><div class="dialog-actions"><button data-action="close">Отмена</button><button class="danger" data-action="confirm-delete-game">Удалить партию</button></div>','confirm');return;
+    }
+    if(action==='confirm-delete-game'){
+      if(!storage.setItem('darts.v2','null')){toast('Не удалось удалить партию. Проверьте память браузера.');return;}
+      game=null;buffer='';historyExpanded=false;closeModal();render('mode-2');toast('Партия удалена.');return;
+    }
     if(action==='resume'){enterGame();return;}
     if(action==='digit'){digit(value);return;}
     if(action==='submit'){if(buffer===''){toast('Введите очки или нажмите «Промах».');return;}if(!/^\d+(?:\+\d+){0,2}$/.test(buffer)){toast('Введите сумму до трёх бросков, например 12+8+24.');return;}record(buffer.split('+').reduce((sum,score)=>sum+Number(score),0),'score');return;}

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'darts-beta-cache-2026-12-04-players-v77';
+const CACHE_NAME = 'darts-beta-cache-2026-12-04-help-v81';
 const urlsToCache = [
   './', './index.html', './static/game.js', './static/match-extras.js', './static/match-card.js', './static/script.js', './static/style.css',
   './static/manifest.json', './static/img/icon-192x192.png',

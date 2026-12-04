@@ -608,6 +608,7 @@
 .resume-banner{gap:10px;padding:8px 12px;margin-bottom:16px}
 .resume-banner>div{flex:1 1 120px;min-width:0}
 .resume-banner button{width:auto;min-height:44px;padding:8px 12px}
+.resume-banner .resume-delete{margin-left:0;min-width:44px;padding:4px 8px;color:var(--danger)}
 @media(max-width:600px){
   .resume-banner .avatar{display:none}
   .resume-banner button{font-size:13px}
@@ -629,3 +630,35 @@
 .saved-manage-row .roster-player span:last-child{margin-left:auto}
 .saved-manage-row .icon-button{flex:none}
 .dialog-header h2{min-width:0;overflow-wrap:anywhere}
+.help-dialog .dialog-header{margin-bottom:12px}
+.help-dialog p{margin-bottom:10px;line-height:1.35}
+.help-dialog .help-row{padding:7px 0;gap:12px;line-height:1.25}
+.help-actions{display:flex;gap:8px;margin-top:12px}
+.help-actions button{flex:1;min-width:0;min-height:44px;padding:8px 12px}
+.numpad-key rect{fill:var(--raised);stroke:var(--line)}
+.numpad-key text{fill:var(--ink);font-size:16px;font-weight:700}
+.numpad-key.numpad-digit rect,.numpad-key.numpad-enter rect,.numpad-key.numpad-decimal rect{stroke:var(--accent);stroke-width:2}
+.numpad-key.numpad-enter text,.numpad-key:first-child text{font-size:10px}
+.numpad-notes text{fill:var(--ink);font-size:16px}
+.numpad-notes text:first-child,.numpad-notes text:nth-of-type(3),.numpad-notes text:nth-of-type(6){font-weight:700}
+.numpad-notes path{fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.numpad-help-narrow{display:none}
+@media(max-width:500px){
+  .numpad-help-wide{display:none}
+  .numpad-help-narrow{display:flex;align-items:center;gap:12px}
+  .numpad-help-narrow svg{width:42%;max-width:160px;flex:none}
+  .numpad-help-narrow p{font-size:13px;margin:0 0 8px}
+  .numpad-help-narrow strong{color:var(--ink)}
+}
+@media(max-height:500px){
+  .help-dialog{padding:14px 18px}
+  .help-dialog .dialog-header{margin-bottom:6px}
+  .help-dialog .dialog-header button{min-width:44px;min-height:44px}
+  .help-dialog p{margin-bottom:6px}
+  .help-dialog .help-row{padding:5px 0}
+}
+@media(max-height:400px){
+  .help-dialog{padding:10px 14px}
+  .help-dialog .help-row{padding:3px 0}
+  .help-actions{margin-top:8px}
+}
