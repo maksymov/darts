@@ -12,12 +12,53 @@
   let game = null;
   try { const saved = JSON.parse(storage.getItem('darts.v2')); if (G.valid(saved)) game = saved; } catch (_) {}
   if (!game) game = G.migrate(storage);
-  let view = 'home', buffer = '', historyExpanded = false;
+  const savedPlayersKey = 'darts.players.v1';
+  let savedPlayers = [], savedPlayersAvailable = true, playerIdSequence = 0, playerStorageError = false;
+  const isDefaultName = name => /^Игрок \d+$/i.test(name.trim());
+  function newSavedPlayer(p) {
+    let id;
+    do { id = 's' + Date.now().toString(36) + '-' + playerIdSequence++; } while (savedPlayers.some(player => player.id === id));
+    const saved = {id, name:p.name, avatar:G.AVATARS.includes(p.avatar)?p.avatar:G.AVATARS[0]};
+    savedPlayers.unshift(saved);
+    return saved;
+  }
+  function savePlayers() {
+    if (!savedPlayersAvailable || !storage.setItem(savedPlayersKey, JSON.stringify(savedPlayers))) {
+      toast('Не удалось сохранить список игроков. Проверьте память браузера.');
+      return false;
+    }
+    return true;
+  }
+  try {
+    const raw = localStorage.getItem(savedPlayersKey);
+    if (raw === null) {
+      if (game) {
+        game.players.forEach(p => {
+          if (!isDefaultName(p.name)) p.profileId = newSavedPlayer(p).id;
+        });
+        if (!storage.setItem(savedPlayersKey, JSON.stringify(savedPlayers))) playerStorageError = true;
+      }
+    } else {
+      const saved = JSON.parse(raw);
+      if (!Array.isArray(saved) || !saved.every(p => p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim() && typeof p.avatar === 'string') || new Set(saved.map(p => p.id)).size !== saved.length) throw new Error('Invalid saved players');
+      savedPlayers = saved;
+    }
+  } catch (_) {
+    savedPlayersAvailable = false;
+    playerStorageError = true;
+  }
+  let view = 'home', buffer = '', historyExpanded = false, gameHistoryEntry = false, leavingGameHistory = false;
   let theme = storage.getItem('theme') || 'dark';
   let effects = storage.getItem('darts.effects') !== 'false';
   let commentator = storage.getItem('darts.commentator') === null ? effects : storage.getItem('darts.commentator') !== 'false';
   let comment = idleComment('', game ? game.players.find(p=>p.id===game.activeId).name : ''), lastCommentAt = 0, cardRequest = 0, cardExport = null;
-  let draft = { mode: 'x01', total: 501, players: game ? game.players.map(p => ({ name:p.name, avatar:p.avatar })) : [{name:'Игрок 1',avatar:'🎯'},{name:'Игрок 2',avatar:'⚡'}] };
+  function draftFromGame() {
+    return game.players.map(p => {
+      const saved=savedPlayers.find(player=>player.id===p.profileId);
+      return {name:saved?saved.name:p.name,avatar:saved?saved.avatar:G.AVATARS.includes(p.avatar)?p.avatar:G.AVATARS[0],profileId:p.profileId};
+    });
+  }
+  let draft = { mode: 'x01', total: 501, players: game ? draftFromGame() : [{name:'Игрок 1',avatar:'🎯'},{name:'Игрок 2',avatar:'⚡'}] };
   let modalType = '', modalData = {}, returnFocus = '', toastTimer, commentatorToastTimer;
   const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
   const motionMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -41,7 +82,7 @@
   }
   if (themeMedia.addEventListener) themeMedia.addEventListener('change', applyTheme);
   function token(el) { return el && (el.id || [el.dataset.action,el.dataset.player,el.dataset.value,el.dataset.index].join('|')); }
-  function controls(root) { return Array.from((root || document).querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),[tabindex="0"]')).filter(el => el.getClientRects().length && !el.closest('[hidden]') && !el.classList.contains('skip-link')); }
+  function controls(root) { return Array.from((root || document).querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),[tabindex="0"]')).filter(el => el.getClientRects().length && !el.closest('[hidden]')); }
   function focusTo(key, scroll) {
     const root = $('modal').hidden ? document : $('modal');
     const target = controls(root).find(el => token(el) === key) || controls(root)[0];
@@ -212,7 +253,9 @@
   function homeHTML() {
     const resume = game ? `<div class="resume-banner"><span class="avatar" aria-hidden="true">${G.winner(game) ? '🏆' : '↗'}</span><div><strong>${G.winner(game) ? 'Последняя партия' : 'Ваша партия ждёт'}</strong><p>${esc(modeName(game))} · ${game.players.length} ${plural(game.players.length,'игрок','игрока','игроков')} · ${game.turns.length} ${game.mode==='sectors'?plural(game.turns.length,'событие','события','событий'):plural(game.turns.length,'ход','хода','ходов')}</p></div><button id="resume" class="primary" data-action="resume">${G.winner(game) ? 'Посмотреть итог' : 'Продолжить игру'} →</button></div>` : '';
     const modes = [{mode:'sectors',total:501,title:'По секторам',sub:'Путь от 1 до яблочка',symbol:'◎'},{mode:'x01',total:301,title:'Быстрая партия',sub:'Разминка или первый матч',symbol:'301'},{mode:'x01',total:501,title:'Классика',sub:'Большая игра до нуля',symbol:'501'}];
-    return `${resume}<div class="setup-grid"><section><div class="step-label"><span class="step-number">01</span> Во что играем?</div><div class="mode-grid">${modes.map((m,i) => { const selected = draft.mode === m.mode && (m.mode === 'sectors' || draft.total === m.total); return `<button id="mode-${i}" class="mode-card ${selected?'selected':''}" data-action="mode" data-value="${m.mode}" data-total="${m.total}" aria-pressed="${selected}"><span class="mode-symbol">${m.symbol}</span><span><strong>${m.title}</strong><small>${m.sub}</small></span></button>`; }).join('')}</div><button class="custom-mode ${draft.mode==='x01' && ![301,501].includes(draft.total)?'selected':''}" data-action="custom-total"><span>Свой стартовый счёт${draft.mode==='x01' && ![301,501].includes(draft.total)?': '+draft.total:''}</span><span>↗</span></button><p class="mode-description">${draft.mode==='sectors'?'По очереди закройте секторы 1–20, затем 25 и 50. После попадания переходите к следующей цели. После бросков передайте ход сопернику.':'Набирайте очки за три броска и дойдите ровно до нуля. Если набрали больше остатка — ход не засчитывается.'}</p></section><section><div class="step-label"><span class="step-number">02</span> Кто у мишени?</div><div class="party-panel"><div class="roster">${draft.players.map((p,i)=>`<div class="roster-row"><button class="roster-player" data-action="edit-draft" data-player="${i}" aria-label="Изменить имя и аватар: ${esc(p.name)}"><span class="avatar" aria-hidden="true">${p.avatar}</span><span class="name">${esc(p.name)}</span><span class="pencil" aria-hidden="true">✎</span></button><button class="icon-button" data-action="remove-draft" data-player="${i}" aria-label="Убрать ${esc(p.name)}" ${draft.players.length===1?'disabled':''}>×</button></div>`).join('')}</div><button class="add-player" data-action="add-draft">＋ Добавить игрока</button><div class="setup-start"><p>Без регистрации.<br>Партия сохранится здесь.</p><button id="start-game" class="primary start-button" data-action="start">Начать игру ↗</button></div></div></section></div>`;
+    const available = savedPlayers.filter(p => !draft.players.some(player => player.profileId === p.id));
+    const savedSection = savedPlayers.length ? `<div class="saved-players"><div class="saved-players-heading"><strong>Добавить из сохранённых</strong><button class="text-button" data-action="saved-players">Все игроки · ${savedPlayers.length}</button></div>${available.length ? `<div class="saved-player-list">${available.slice(0,4).map(p=>`<button class="saved-player" data-action="select-saved" data-player="${esc(p.id)}" aria-label="Добавить ${esc(p.name)}"><span aria-hidden="true">${esc(p.avatar)}</span><span>${esc(p.name)}</span><span aria-hidden="true">＋</span></button>`).join('')}</div>` : '<p>Все сохранённые игроки уже в игре.</p>'}</div>` : '';
+    return `${resume}<div class="setup-grid"><section><div class="step-label"><span class="step-number">01</span> Во что играем?</div><div class="mode-grid">${modes.map((m,i) => { const selected = draft.mode === m.mode && (m.mode === 'sectors' || draft.total === m.total); return `<button id="mode-${i}" class="mode-card ${selected?'selected':''}" data-action="mode" data-value="${m.mode}" data-total="${m.total}" aria-pressed="${selected}"><span class="mode-symbol">${m.symbol}</span><span><strong>${m.title}</strong><small>${m.sub}</small></span></button>`; }).join('')}</div><button class="custom-mode ${draft.mode==='x01' && ![301,501].includes(draft.total)?'selected':''}" data-action="custom-total"><span>Свой стартовый счёт${draft.mode==='x01' && ![301,501].includes(draft.total)?': '+draft.total:''}</span><span>↗</span></button><p class="mode-description">${draft.mode==='sectors'?'По очереди закройте секторы 1–20, затем 25 и 50. После попадания переходите к следующей цели. После бросков передайте ход сопернику.':'Набирайте очки за три броска и дойдите ровно до нуля. Если набрали больше остатка — ход не засчитывается.'}</p></section><section><div class="step-label"><span class="step-number">02</span> Кто у мишени?</div><div class="party-panel"><div class="roster-heading">В игре · ${draft.players.length}</div><div class="roster">${draft.players.map((p,i)=>`<div class="roster-row"><button class="roster-player" data-action="edit-draft" data-player="${i}" aria-label="Изменить имя и аватар: ${esc(p.name)}"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span class="name">${esc(p.name)}</span><span class="pencil" aria-hidden="true">✎</span></button><button class="icon-button" data-action="remove-draft" data-player="${i}" aria-label="Убрать ${esc(p.name)} из игры" ${draft.players.length===1?'disabled':''}>×</button></div>`).join('')}</div>${savedSection}<button class="add-player" data-action="add-draft">＋ Новый игрок</button><div class="setup-start"><p>Игроки и партия сохраняются<br>в этом браузере.</p><button id="start-game" class="primary start-button" data-action="start">Начать игру ↗</button></div></div></section></div>`;
   }
   function gameHTML() {
     const rows = G.standings(game), win = G.winner(game);
@@ -289,7 +332,7 @@
   }
   function confirmAction(title,text,action) { openModal(title,`<p>${esc(text)}</p><div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="${action}">Да, продолжить</button></div>`,'confirm'); }
   function nameDialog(index,source,pendingPlayer) {
-    const p=pendingPlayer||(source==='draft'?draft.players[index]:game.players.find(p=>p.id===index));
+    const p=pendingPlayer||(source==='draft'?draft.players[index]:source==='saved'?savedPlayers.find(p=>p.id===index):game.players.find(p=>p.id===index));
     const nativeKeyboard=matchMedia('(max-width: 900px) and (pointer: coarse)').matches;
     openModal('Имя и аватар',`<label class="field-label" for="player-name">Как вас записать?</label><input id="player-name" maxlength="24" ${nativeKeyboard?'inputmode="text"':'inputmode="none" readonly'} value="${esc(p.name)}"><div class="avatar-picker" aria-label="Выберите аватар">${G.AVATARS.map(a=>`<button data-action="avatar" data-value="${a}" class="${a===p.avatar?'selected':''}" aria-label="Аватар ${a}" aria-pressed="${a===p.avatar}">${a}</button>`).join('')}</div><div id="letter-board">${lettersHTML('ru',!p.name.length)}</div><div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="save-name">Сохранить</button></div>`,'name',{index,source,player:pendingPlayer,avatar:p.avatar,lang:'ru'});
     document.querySelector('.dialog').classList.toggle('native-name-input',nativeKeyboard);
@@ -306,6 +349,26 @@
   }
   function settingsDialog() {
     openModal('Ваше табло',`<p>Выберите оформление. Управление стрелками доступно в любой теме.</p><span class="field-label">Цветовая схема</span><div class="settings-choices">${[['dark','Тёмная'],['light','Светлая'],['auto','Системная']].map(([v,t])=>`<button data-action="theme" data-value="${v}" class="${theme===v?'selected':''}" aria-pressed="${theme===v}">${t}</button>`).join('')}</div><div class="menu-stack"><button data-action="effects" aria-pressed="${effects}">Анимации и конфетти: ${effects?'вкл.':'выкл.'}</button><button data-action="commentator" aria-pressed="${commentator}">Ишак-комментатор: ${commentator?'вкл.':'выкл.'}</button></div>`,'settings');
+  }
+  function savedPlayersDialog() {
+    openModal('Сохранённые игроки',`<p>Имена хранятся только в этом браузере. Выберите игрока для партии или измените его данные.</p><div class="saved-manage-list">${savedPlayers.map(p=>{
+      const selected=draft.players.some(player=>player.profileId===p.id);
+      return `<div class="saved-manage-row"><button class="roster-player" data-action="select-saved" data-player="${esc(p.id)}" ${selected?'disabled':''} aria-label="${selected?'Уже в игре':'Добавить в игру'}: ${esc(p.name)}"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span class="name">${esc(p.name)}</span><span>${selected?'✓':'＋'}</span></button><button class="icon-button" data-action="edit-saved" data-player="${esc(p.id)}" aria-label="Изменить ${esc(p.name)}">✎</button><button class="icon-button" data-action="delete-saved" data-player="${esc(p.id)}" aria-label="Удалить ${esc(p.name)} из сохранённых">×</button></div>`;
+    }).join('')}</div>`,'saved-players');
+  }
+  function rememberPlayer(p) {
+    let saved=savedPlayers.find(player=>player.id===p.profileId);
+    if (!saved && !isDefaultName(p.name)) {
+      saved=newSavedPlayer(p);
+      p.profileId=saved.id;
+    } else if (saved) {
+      saved.name=p.name;
+      saved.avatar=p.avatar;
+    }
+    if (saved) {
+      draft.players.filter(player=>player.profileId===saved.id).forEach(player=>{player.name=saved.name;player.avatar=saved.avatar;});
+      savePlayers();
+    }
   }
   function idleComment(text, player) {
     return {event:'idle',mood:'friendly',label:'У МИШЕНИ',player:player||'',text:text||(player?`${player}, мишень уже в курсе твоих планов. Я пока присматриваюсь.`:'Вы бросайте. Я посмотрю с умным видом.')};
@@ -425,8 +488,27 @@
     if(candidate.length<=field.maxLength&&(field.id!=='score-input'||(/^\d*(?:\+\d*)*$/.test(candidate)&&candidate.split('+').length<=3)))field.setRangeText(text,from,to,'end');
     if(field.id==='score-input')buffer=field.value;
   }
-  function startGame() { game=G.create(draft.mode,draft.total,draft.players);comment=idleComment('',game.players[0].name);lastCommentAt=0;view='game';buffer='';historyExpanded=false;persist();render(game.mode==='x01'?'key-five':'sector-hit',false);announce('Партия началась. Ходит '+game.players[0].name); }
-  function goHome() { buffer='';view='home';render(game?'resume':'mode-2'); }
+  function createGame(mode,total,players) {
+    const result=G.create(mode,total,players);
+    players.forEach((p,i)=>{if(p.profileId)result.players[i].profileId=p.profileId;});
+    return result;
+  }
+  function enterGame(addHistory=true,scrollFocus) {
+    if(addHistory && !gameHistoryEntry) {
+      try { window.history.pushState({dartsGame:true},'');gameHistoryEntry=true; }
+      catch(error) { console.warn('Не удалось добавить партию в историю браузера.',error); }
+    }
+    view='game';render(G.winner(game)?'match-card-open':game.mode==='x01'?'key-five':'sector-hit',scrollFocus);
+  }
+  function startGame() { game=createGame(draft.mode,draft.total,draft.players);comment=idleComment('',game.players[0].name);lastCommentAt=0;buffer='';historyExpanded=false;persist();enterGame(true,false);announce('Партия началась. Ходит '+game.players[0].name); }
+  function goHome(fromHistory=false) {
+    if(view==='game'&&game) {
+      draft.players=draftFromGame();
+      if(gameHistoryEntry&&!fromHistory){gameHistoryEntry=false;leavingGameHistory=true;window.history.back();}
+      else gameHistoryEntry=false;
+    }
+    buffer='';view='home';render(game?'resume':'mode-2');
+  }
   function celebrate() {
     if(!effects||motionMedia.matches)return;
     for(let i=0;i<40;i++){const el=document.createElement('i');el.className='confetti-piece';el.style.left=(Math.random()*100)+'%';el.style.background=['#198754','#ffc107','#dc3545'][i%3];el.style.animationDelay=(Math.random()*.4)+'s';$('confetti').append(el);setTimeout(()=>el.remove(),2700);}
@@ -449,17 +531,55 @@
     if(action==='about'){openModal('Дартс. Ваш домашний клуб.',`<p>Счёт для игр с друзьями, без регистрации. Текущая партия хранится только в этом браузере.</p><div class="menu-stack"><a href="https://github.com/maksymov/darts" target="_blank" rel="noopener">Код проекта на GitHub ↗</a><a href="https://vk.com/maksymov.vlad" target="_blank" rel="noopener">Автор ВКонтакте ↗</a><a href="https://t.me/MaKcuMoB" target="_blank" rel="noopener">Написать автору ↗</a><a href="https://yoomoney.ru/to/410011276146968" target="_blank" rel="noopener">Поддержать проект ↗</a></div>`,'about');return;}
     if(action==='mode'){draft.mode=value;draft.total=Number(button.dataset.total);render(token(button));return;}
     if(action==='custom-total'){numberDialog('Свой стартовый счёт',draft.total,'custom');return;}
-    if(action==='add-draft'){const index=draft.players.length,p={name:'Игрок '+(index+1),avatar:G.AVATARS[index%G.AVATARS.length]};nameDialog(index,'new-draft',p);return;}
+    if(action==='add-draft'){
+      const index=draft.players.length;let number=1;
+      while(draft.players.some(p=>p.name==='Игрок '+number))number++;
+      nameDialog(index,'new-draft',{name:'Игрок '+number,avatar:G.AVATARS[(number-1)%G.AVATARS.length]});return;
+    }
     if(action==='remove-draft'){if(draft.players.length>1)draft.players.splice(Number(player),1);render('start-game');return;}
     if(action==='edit-draft'){nameDialog(Number(player),'draft');return;}
+    if(action==='saved-players'){savedPlayersDialog();return;}
+    if(action==='select-saved'){
+      const saved=savedPlayers.find(p=>p.id===player);
+      if(!saved||draft.players.some(p=>p.profileId===player))return;
+      const index=draft.players.length;draft.players.push({name:saved.name,avatar:saved.avatar,profileId:saved.id});
+      savedPlayers.splice(savedPlayers.indexOf(saved),1);savedPlayers.unshift(saved);savePlayers();
+      if(!$('modal').hidden)closeModal();
+      render('edit-draft|'+index+'||');announce(saved.name+' добавлен в игру.');return;
+    }
+    if(action==='edit-saved'){nameDialog(player,'saved');return;}
+    if(action==='delete-saved'){
+      const saved=savedPlayers.find(p=>p.id===player);
+      if(!saved)return;
+      confirmAction('Удалить игрока?',`${saved.name} исчезнет из сохранённых игроков. Состав текущей партии не изменится.`,'confirm-delete-saved');
+      modalData={player};return;
+    }
+    if(action==='confirm-delete-saved'){
+      const id=modalData.player;savedPlayers=savedPlayers.filter(p=>p.id!==id);
+      draft.players.filter(p=>p.profileId===id).forEach(p=>{delete p.profileId;});
+      const saved=savePlayers();closeModal();render('start-game');if(saved)toast('Игрок удалён из сохранённых.');return;
+    }
     if(action==='avatar'){modalData.avatar=value;document.querySelectorAll('.avatar-picker button').forEach(b=>{b.classList.toggle('selected',b.dataset.value===value);b.setAttribute('aria-pressed',String(b.dataset.value===value));});return;}
     if(action==='toggle-letters'){$('letter-board').hidden=!$('letter-board').hidden;return;}
     if(action==='alphabet'){modalData.lang=modalData.lang==='ru'?'en':'ru';$('letter-board').innerHTML=lettersHTML(modalData.lang,!$('player-name').value.length);focusTo('alphabet|||');return;}
     if(action==='letter'){const input=$('player-name');if(value==='delete')input.value=Array.from(input.value).slice(0,-1).join('');else if(value==='clear')input.value='';else if(input.value.length<24)input.value+=value==='space'?' ':value;setNameKeyboardCase(!input.value.length);return;}
-    if(action==='save-name'){const name=$('player-name').value.trim();if(!name){toast('Введите имя или оставьте «Игрок».');return;}const p=modalData.source==='new-draft'||modalData.source==='new-game'?modalData.player:modalData.source==='draft'?draft.players[modalData.index]:game.players.find(p=>p.id===modalData.index);p.name=name.slice(0,24);p.avatar=modalData.avatar;if(modalData.source==='new-draft')draft.players.push(p);else if(modalData.source==='new-game'){game.players.push(p);persist();}else if(modalData.source==='game')persist();closeModal();render(returnFocus);return;}
+    if(action==='save-name'){
+      const name=$('player-name').value.trim();if(!name){toast('Введите имя или оставьте «Игрок».');return;}
+      const source=modalData.source;
+      const p=source==='new-draft'||source==='new-game'?modalData.player:source==='draft'?draft.players[modalData.index]:source==='saved'?savedPlayers.find(p=>p.id===modalData.index):game.players.find(p=>p.id===modalData.index);
+      p.name=name.slice(0,24);p.avatar=modalData.avatar;
+      if(source==='saved'){
+        draft.players.filter(player=>player.profileId===p.id).forEach(player=>{player.name=p.name;player.avatar=p.avatar;});
+        savePlayers();
+      }else rememberPlayer(p);
+      if(source==='new-draft')draft.players.push(p);
+      else if(source==='new-game'){game.players.push(p);persist();}
+      else if(source==='game')persist();
+      closeModal();render(returnFocus);return;
+    }
     if(action==='start'){if(game&&game.turns.length&&!G.winner(game))confirmAction('Начать новую партию?','Сохранённая партия будет заменена. Можно отменить и продолжить её.','confirm-start');else startGame();return;}
     if(action==='confirm-start'){closeModal();startGame();return;}
-    if(action==='resume'){view='game';render(G.winner(game)?'match-card-open':game.mode==='x01'?'key-five':'sector-hit');return;}
+    if(action==='resume'){enterGame();return;}
     if(action==='digit'){digit(value);return;}
     if(action==='submit'){if(buffer===''){toast('Введите очки или нажмите «Промах».');return;}if(!/^\d+(?:\+\d+){0,2}$/.test(buffer)){toast('Введите сумму до трёх бросков, например 12+8+24.');return;}record(buffer.split('+').reduce((sum,score)=>sum+Number(score),0),'score');return;}
     if(action==='miss'){record(0,'score');return;}
@@ -481,12 +601,12 @@
     if(action==='remove-player'){const p=game.players.find(p=>p.id===player);confirmAction('Убрать игрока?',`Результаты ${p.name} будут удалены из этой партии.`,'confirm-remove');modalData={player};return;}
     if(action==='confirm-remove'){const id=modalData.player;if(game.players.length>1){const next=game.players[(game.players.findIndex(p=>p.id===id)+1)%game.players.length].id;game.players=game.players.filter(p=>p.id!==id);game.turns=game.turns.filter(t=>t.playerId!==id);if(game.activeId===id)game.activeId=next;G.reconcileFinish(game);persist();}closeModal();render(game.mode==='x01'?'key-five':'sector-hit');return;}
     if(action==='restart'){confirmAction('Начать заново?','Очки и история этой партии будут сброшены. Состав игроков сохранится.','confirm-restart');return;}
-    if(action==='rematch'||action==='confirm-restart'){const old=game;game=G.create(old.mode,old.total,old.players);comment=idleComment('Реванш? Вот это я понимаю — характер.');lastCommentAt=0;buffer='';persist();if(!$('modal').hidden)closeModal();render(game.mode==='x01'?'key-five':'sector-hit');return;}
+    if(action==='rematch'||action==='confirm-restart'){const old=game;game=createGame(old.mode,old.total,old.players);comment=idleComment('Реванш? Вот это я понимаю — характер.');lastCommentAt=0;buffer='';persist();if(!$('modal').hidden)closeModal();render(game.mode==='x01'?'key-five':'sector-hit');return;}
   }
   document.addEventListener('click',event=>{const b=event.target.closest('button[data-action]');if(b&&!b.disabled)handleAction(b);});
   document.addEventListener('input',event=>{if(event.target.id==='score-input'){let value='';for(const char of event.target.value){if(/\d/.test(char)&&value.length<11)value+=char;else if(char==='+'&&/\d$/.test(value)&&value.split('+').length<3&&value.length<11)value+=char;}event.target.value=value;buffer=value;}if(event.target.id==='dialog-number')event.target.value=event.target.value.replace(/\D/g,'').slice(0,modalType==='custom'?4:3);});
   function moveFocus(direction) {
-    const scope=$('modal').hidden?document:$('modal'),list=controls(scope).filter(el=>!el.classList.contains('skip-link'));
+    const scope=$('modal').hidden?document:$('modal'),list=controls(scope);
     const current=document.activeElement;
     if(!list.includes(current)){focusTo(view==='game'?(game.mode==='x01'?'key-five':'sector-hit'):'start-game');return;}
     const rect=current.getBoundingClientRect(),cx=(rect.left+rect.right)/2,cy=(rect.top+rect.bottom)/2;
@@ -499,9 +619,22 @@
     if(best){best.focus({preventScroll:true});best.scrollIntoView({block:'nearest',inline:'nearest'});}
   }
   function back() {if(!$('modal').hidden)closeModal();else if(view==='game'){if(buffer){buffer='';if($('score-input'))$('score-input').value='';}else goHome();}}
+  window.addEventListener('popstate',event=>{
+    if(leavingGameHistory){leavingGameHistory=false;return;}
+    if(view==='game'&&gameHistoryEntry){
+      gameHistoryEntry=false;
+      if(!$('modal').hidden||buffer){
+        try { window.history.pushState({dartsGame:true},'');gameHistoryEntry=true; }
+        catch(error) { console.warn('Не удалось восстановить историю партии.',error); }
+        back();
+      }else goHome(true);
+    }else if(view==='home'&&game&&event.state&&event.state.dartsGame){
+      gameHistoryEntry=true;enterGame(false);
+    }
+  });
   document.addEventListener('keydown',event=>{
     if(event.altKey||event.ctrlKey||event.metaKey)return;
-    const map={37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',13:'Enter',27:'Escape',10009:'BrowserBack',461:'BrowserBack'};
+    const map={4:'BrowserBack',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',13:'Enter',27:'Escape',166:'BrowserBack',10009:'BrowserBack',461:'BrowserBack'};
     const numberEntry=($('modal').hidden&&view==='game'&&game&&game.mode==='x01'&&!!$('score-input'))||['custom','edit'].includes(modalType);
     const numpadCodes={45:'0',35:'1',40:'2',34:'3',37:'4',12:'5',39:'6',36:'7',38:'8',33:'9'};
     let numpadDigit=null;
@@ -520,7 +653,8 @@
     const input=event.target.tagName==='INPUT';
     const editing=input&&!event.target.readOnly;
     if(key==='Tab'&&!$('modal').hidden){const list=controls($('modal')),i=list.indexOf(document.activeElement);if(event.shiftKey&&i<=0){event.preventDefault();list[list.length-1].focus();}else if(!event.shiftKey&&i===list.length-1){event.preventDefault();list[0].focus();}return;}
-    if(key==='Escape'||key==='BrowserBack'||key==='GoBack'){event.preventDefault();back();return;}
+    if(key==='Escape'||key==='BrowserBack'||key==='GoBack'||key==='Back'){event.preventDefault();if(!event.repeat)back();return;}
+    if(key==='Backspace'&&!input&&view==='game'&&$('modal').hidden&&!buffer){event.preventDefault();if(!event.repeat)back();return;}
     if((decimal||key==='Enter') && event.target.id!=='update-reload' && $('modal').hidden && view==='game' && game && game.mode==='sectors' && !G.winner(game)){
       event.preventDefault();if(!event.repeat)record(0,decimal?'miss':'hit');return;
     }
@@ -548,7 +682,7 @@
   document.addEventListener('pointerdown',()=>document.documentElement.classList.remove('remote-navigation'));
   // Preserve current state before the browser or the device goes into the background.
   document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();});
-  applyTheme();render();if(game)persist();
+  applyTheme();render();if(game)persist();if(playerStorageError)toast('Не удалось загрузить или сохранить список игроков. Проверьте память браузера.');
   if('serviceWorker' in navigator && (location.protocol==='https:'||['localhost','127.0.0.1','::1'].includes(location.hostname))) {
     let registration, reloading = false, hadController = !!navigator.serviceWorker.controller;
     const notice = $('update-notice');

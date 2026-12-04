@@ -28,7 +28,6 @@
 
 @media(min-width:901px){.game-layout{grid-template-rows:auto 1fr}.scoreboard{grid-column:1;grid-row:1}.game-layout>.controller{grid-column:2;grid-row:1 / span 2}.game-layout>.history{grid-column:1;grid-row:2;margin-top:0}}
 
-.skip-link:not(:focus){clip:rect(0,0,0,0);clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden;white-space:nowrap;top:0}
 .history,.scoreboard{min-width:0}
 
 /* The commentator has a reserved place: it never floats over the controls. */
@@ -606,3 +605,27 @@
   .tv .mode-card strong{margin-top:0;font-size:16px}
   .tv .mode-card small{margin-top:3px;font-size:12px}
 }
+.resume-banner{gap:10px;padding:8px 12px;margin-bottom:16px}
+.resume-banner>div{flex:1 1 120px;min-width:0}
+.resume-banner button{width:auto;min-height:44px;padding:8px 12px}
+@media(max-width:600px){
+  .resume-banner .avatar{display:none}
+  .resume-banner button{font-size:13px}
+}
+.setup-grid>section,.roster-row{min-width:0}
+.roster{grid-template-columns:minmax(0,1fr);max-height:none;overflow:visible}
+.roster-heading,.saved-players-heading{font-size:13px;font-weight:700}
+.roster-heading{margin-bottom:10px}
+.saved-players{margin-top:16px}
+.saved-players-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.saved-players-heading .text-button{flex:none;max-width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--accent);background:var(--raised);color:var(--ink);font-size:14px;font-weight:700}
+.saved-players p{color:var(--muted);font-size:12px}
+.saved-player-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.saved-player{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;min-height:44px;padding:8px 12px;font-size:13px}
+.saved-player span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.saved-manage-list{display:grid;gap:8px}
+.saved-manage-row{display:flex;align-items:center;gap:6px;min-width:0}
+.saved-manage-row .roster-player{min-width:0;gap:6px;padding:8px}
+.saved-manage-row .roster-player span:last-child{margin-left:auto}
+.saved-manage-row .icon-button{flex:none}
+.dialog-header h2{min-width:0;overflow-wrap:anywhere}
