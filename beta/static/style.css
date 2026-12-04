@@ -8,6 +8,10 @@
 @media(max-width:390px){.header-actions{gap:4px}.brand{font-size:24px;gap:5px}.brand-mark{font-size:29px}.quiet-button{font-size:11px;padding:8px}.header-actions .icon-button{min-width:37px}.mode-card{padding:17px 10px}.mode-card strong{font-size:14px}.setup-start{align-items:stretch;flex-direction:column;gap:12px}.start-button{width:100%}.remaining{font-size:60px}.player-card{padding:13px}.player-title h2{font-size:15px}.dialog{padding:19px}.modal-backdrop{padding:12px}.avatar-picker{grid-template-columns:repeat(4,1fr)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.reaction,.confetti-piece{display:none}}
 .beta-notice{max-width:230px;color:var(--amber);font-size:12px;line-height:1.4}
+.brand-name{text-align:left;white-space:nowrap;line-height:1}
+.brand-suffix{color:var(--accent)}
+.name-keyboard [data-action=alphabet]{grid-column:span 1}
+.name-keyboard[lang=en] [data-value=delete]{grid-column:span 1}
 @media(max-width:900px){.site-header{flex-wrap:wrap}.beta-notice{order:3;flex-basis:100%;max-width:none}}
 
 .mobile-menu-label{display:none}
@@ -590,8 +594,15 @@
 @media(max-width:600px){
   .tv .site-header{flex-wrap:nowrap;gap:8px;min-height:56px;padding:6px 5%}
   .tv .brand{min-height:0;height:40px;gap:5px;padding:0;font-size:24px}
+  .tv .brand-name{font-size:17px;letter-spacing:-.5px}
+  .tv .brand-suffix{display:block}
   .brand-mark{font-size:29px}
   .beta-notice{display:none}
   .tv .header-actions{gap:4px}
   .tv .header-actions .icon-button{width:36px;min-width:36px;height:36px;min-height:36px;padding:4px;font-size:18px}
+  .mode-grid{grid-template-columns:minmax(0,1fr);gap:8px}
+  .tv .mode-card{min-height:72px;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;padding:12px 30px 12px 12px}
+  .tv .mode-card .mode-symbol{flex:0 0 52px;text-align:center}
+  .tv .mode-card strong{margin-top:0;font-size:16px}
+  .tv .mode-card small{margin-top:3px;font-size:12px}
 }
