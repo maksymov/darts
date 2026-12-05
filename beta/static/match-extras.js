@@ -55,7 +55,7 @@
     const last = game.turns[game.turns.length - 1];
     const row = G.standings(game).find(p => p.id === last.playerId);
     if (game.mode === 'sectors') {
-      if (last.kind !== 'hit') return null;
+      if (last.kind !== 'hit') return last.kind === 'miss' ? 'miss' : null;
       if (row.progress >= 20) return 'bull';
       return row.progress % 5 === 0 ? 'sector' : null;
     }
@@ -96,6 +96,7 @@
     const winners = G.winners(game).map(p => rows.find(row => row.id === p.id));
     const best = Math.max(...rows.map(p => p.best));
     const bestPlayers = best > 0 ? rows.filter(p => p.best === best).map(p => p.name) : [];
+    const positions = G.finishPositions(game);
     let award = { title: 'Мишень одобряет', reason: 'Дошёл до нуля. Забрал победу.', quote: 'Я бы похлопал, но у меня копыта.' };
     if (winners.length > 1) award = { title: 'На равных', reason: 'Несколько игроков закончили круг с нулём.', quote: 'Мишень попросила ничью. Я поддержал.' };
     else if (game.mode === 'sectors') award = { title: 'Коллекционер секторов', reason: 'Все 22 цели закрыты — от 1 до 50.', quote: 'Всё собрал. Даже яблочко не оставил.' };
@@ -103,11 +104,8 @@
     else if (champion.busts >= 2) award = { title: 'Упрямство — тоже стратегия', reason: 'Переборов: ' + champion.busts + '. Но победа всё равно ваша.', quote: 'Сначала разгон. Потом точность. План сработал.' };
     else if (champion.misses >= 2) award = { title: 'Долгая пристрелка', reason: 'Нулевых ходов: ' + champion.misses + '. Финал — победный.', quote: 'Я же говорил: это была разведка.' };
     else if (champion.best >= 100) award = { title: 'Сотня в кармане', reason: 'Лучший ход победителя — ' + champion.best + ' очков.', quote: 'Скромность можно выключить. Есть за что.' };
-    const sorted = rows.slice().sort((a, b) => {
-      const aWinner = winners.some(p => p.id === a.id), bWinner = winners.some(p => p.id === b.id);
-      return aWinner !== bWinner ? (aWinner ? -1 : 1) : game.mode === 'x01' ? a.remaining - b.remaining : b.progress - a.progress;
-    });
-    return { mode: game.mode, total: game.total, createdAt: game.createdAt, winner: champion, winners, rows: sorted, best, bestPlayers, award };
+    const sorted = rows.slice().sort((a, b) => (positions[a.id] || Infinity) - (positions[b.id] || Infinity));
+    return { mode: game.mode, total: game.total, createdAt: game.createdAt, winner: champion, winners, rows: sorted, positions, best, bestPlayers, award };
   }
   return { analyze, eventFor, commentFor, summarize };
 });

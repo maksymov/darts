@@ -7,6 +7,51 @@
   'use strict';
   const SECTORS = Array.from({ length: 20 }, (_, i) => i + 1).concat([25, 50]);
   const AVATARS = ['🎯', '⚡', '🦊', '🐻', '🚀', '🫎', '🐼', '🔥'];
+  const CHECKOUT_TARGETS = [
+    ...Array.from({ length: 20 }, (_, i) => 20 - i).map(n => ({ score:n * 3, label:'T' + n, type:'triple', sector:n, rank:20 - n })),
+    ...Array.from({ length: 20 }, (_, i) => 20 - i).map(n => ({ score:n * 2, label:'D' + n, type:'double', sector:n, rank:40 - n })),
+    ...Array.from({ length: 20 }, (_, i) => 20 - i).map(n => ({ score:n, label:'S' + n, type:'single', sector:n, rank:60 - n })),
+    { score:50, label:'BULL', type:'bull', sector:50, rank:80 },
+    { score:25, label:'25', type:'outer-bull', sector:25, rank:81 }
+  ];
+  const DOUBLE_FINISH_RANK = new Map([18,16,20,10,8,12,14,6,4,2,19,17,15,13,11,9,7,5,3,1]
+    .map((n, i) => ['D' + n, i]).concat([['BULL', 20]]));
+  function checkoutRoute(remaining, darts = 3, mode = 'double') {
+    if (!Number.isInteger(remaining) || remaining < 1 || !Number.isInteger(darts) || darts < 1 || darts > 3) return null;
+    if (mode !== 'any' && mode !== 'double') return null;
+    let best = null;
+    const compare = (a, b) => {
+      const last = a.length - 1;
+      if (mode === 'double') {
+        const aFinish = DOUBLE_FINISH_RANK.get(a[last].label) ?? 100;
+        const bFinish = DOUBLE_FINISH_RANK.get(b[last].label) ?? 100;
+        if (aFinish !== bFinish) return aFinish - bFinish;
+      }
+      if (a[0].rank !== b[0].rank) return a[0].rank - b[0].rank;
+      for (let i = 1; i < last; i++) if (a[i].rank !== b[i].rank) return a[i].rank - b[i].rank;
+      return 0;
+    };
+    for (let length = 1; length <= darts; length++) {
+      function search(score, slots, route) {
+        if (slots === 1) {
+          for (const target of CHECKOUT_TARGETS) {
+            if (target.score !== score || (mode === 'double' && target.type !== 'double' && target.type !== 'bull')) continue;
+            const candidate = route.concat(target);
+            if (!best || compare(candidate, best) < 0) best = candidate;
+          }
+          return;
+        }
+        for (const target of CHECKOUT_TARGETS) {
+          const next = score - target.score;
+          if (next > 0) search(next, slots - 1, route.concat(target));
+        }
+      }
+      best = null;
+      search(remaining, length, []);
+      if (best) return best;
+    }
+    return null;
+  }
   function create(mode, total, names) {
     return {
       version: 2, mode, total: Number(total),
@@ -57,11 +102,42 @@
     const found = findWinner(game);
     return found && game.players.find(p => p.id === found.id);
   }
+  function finishRounds(game) {
+    const rows = new Map(game.players.map(p => [p.id, { remaining:game.total, progress:p.start || 0, visits:0, round:null }]));
+    for (const turn of game.turns) {
+      const row = rows.get(turn.playerId);
+      if (!row || row.round !== null) continue;
+      if (game.mode === 'sectors') {
+        if (turn.kind === 'hit') {
+          row.progress = Math.min(SECTORS.length, row.progress + 1);
+          if (row.progress >= SECTORS.length) row.round = row.visits + 1;
+        } else row.visits++;
+      } else {
+        row.visits++;
+        if (turn.kind !== 'bust' && turn.score <= row.remaining) row.remaining -= turn.score;
+        if (row.remaining === 0) row.round = row.visits;
+      }
+    }
+    return Object.fromEntries([...rows].filter(([, row]) => row.round !== null).map(([id, row]) => [id, row.round]));
+  }
+  function finishPositions(game) {
+    const rounds = finishRounds(game);
+    const completed = game.players.filter(p => rounds[p.id] !== undefined).sort((a, b) => rounds[a.id] - rounds[b.id]);
+    const positions = {};
+    let place = 0, previousRound = null;
+    completed.forEach((p, index) => {
+      if (rounds[p.id] !== previousRound) place = index + 1;
+      positions[p.id] = place;
+      previousRound = rounds[p.id];
+    });
+    return positions;
+  }
   function winners(game) {
     const first = winner(game);
     if (!first) return [];
-    if (game.mode !== 'x01') return [first];
-    return standings(game).filter(p => p.remaining === 0);
+    const rounds = finishRounds(game), firstRound = rounds[first.id];
+    if (firstRound === undefined) return [first];
+    return game.players.filter(p => rounds[p.id] === firstRound);
   }
   function pendingFinish(game) {
     return Array.isArray(game.finishQueue) ? game.finishQueue.slice() : [];
@@ -76,35 +152,36 @@
     game.finishQueue = [];
     game.finishingRound = false;
   }
+  function isFinishedPlayer(game, row) {
+    return game.mode === 'x01' ? row.remaining === 0 : row.progress >= SECTORS.length;
+  }
+  function finishOrderAfter(game, winnerId) {
+    const index = game.players.findIndex(p => p.id === winnerId);
+    return Array.from({ length:Math.max(0, game.players.length - 1) }, (_, step) => game.players[(index + step + 1) % game.players.length].id);
+  }
+  function prepareFinish(game, found) {
+    game.winnerId = found.id;
+    game.finishTurnIndex = found.turnIndex;
+    game.finishOrder = finishOrderAfter(game, found.id);
+    const rows = standings(game);
+    game.finishQueue = game.finishOrder.filter(id => !isFinishedPlayer(game, rows.find(row => row.id === id)));
+  }
   function reconcileFinish(game) {
     const found = findWinner(game);
     const previousWinner = game.winnerId, previousFinishIndex = game.finishTurnIndex;
     const previousQueue = pendingFinish(game);
+    const wasFinishing = game.finishingRound;
     clearFinish(game);
     if (!found) return;
-    game.winnerId = found.id;
-    game.finishTurnIndex = found.turnIndex;
-    if (game.mode !== 'x01') return;
-    const rows = standings({ ...game, turns:game.turns.slice(0, found.turnIndex + 1) });
-    const winnerVisits = rows.find(p => p.id === found.id).visits;
-    const index = game.players.findIndex(p => p.id === found.id);
-    for (let step = 1; step < game.players.length; step++) {
-      const id = game.players[(index + step) % game.players.length].id;
-      if (rows.find(p => p.id === id).visits < winnerVisits) game.finishOrder.push(id);
+    prepareFinish(game, found);
+    const continuing = wasFinishing && previousWinner === found.id && previousFinishIndex === found.turnIndex;
+    if (continuing) {
+      const eligible = game.finishQueue;
+      const previous = [...new Set(previousQueue)].filter(id => eligible.includes(id));
+      game.finishQueue = previous.concat(eligible.filter(id => !previous.includes(id)));
     }
-    const playedAfterWin = game.turns.slice(found.turnIndex + 1).map(turn => turn.playerId);
-    game.finishQueue = game.finishOrder.filter(id => {
-      const playedIndex = playedAfterWin.indexOf(id);
-      if (playedIndex < 0) return true;
-      playedAfterWin.splice(playedIndex, 1);
-      return false;
-    });
-    if (previousWinner === found.id && previousFinishIndex === found.turnIndex) {
-      game.finishQueue = previousQueue.filter(id => game.finishQueue.includes(id))
-        .concat(game.finishQueue.filter(id => !previousQueue.includes(id)));
-    }
-    if (game.finishQueue.length) {
-      game.finishingRound = true;
+    game.finishingRound = continuing && game.finishQueue.length > 0;
+    if (game.finishingRound) {
       game.activeId = game.finishQueue[0];
     }
   }
@@ -112,9 +189,9 @@
     if (game.mode !== 'x01') throw new Error('Переключение доступно только в X01.');
     const win = winner(game);
     if (win) {
-      if (!game.finishingRound || !game.finishQueue.length) throw new Error('Сначала начните доигрывать круг.');
+      if (!game.finishingRound || !game.finishQueue.length) throw new Error('Сначала начните доигрывать игру.');
       if (game.activeId !== game.finishQueue[0]) throw new Error('Сейчас ходит другой игрок.');
-      if (game.finishQueue.length < 2) throw new Error('Остался только один игрок для доигрывания круга.');
+      if (game.finishQueue.length < 2) throw new Error('Остался только один игрок для доигрывания.');
       game.finishQueue.push(game.finishQueue.shift());
       game.activeId = game.finishQueue[0];
     } else {
@@ -133,27 +210,22 @@
     if (finishingRound && game.activeId !== finishQueue[0]) throw new Error('Сейчас ходит другой игрок.');
     if (!game.players.some(p => p.id === game.activeId)) throw new Error('Выберите игрока.');
     if (game.mode === 'x01' && (!Number.isInteger(score) || score < 0 || score > 180)) throw new Error('Введите целое число от 0 до 180.');
-    game.turns.push({ playerId: game.activeId, score: score || 0, kind: kind || 'score' });
-    const index = game.players.findIndex(p => p.id === game.activeId);
+    const playerId = game.activeId;
+    game.turns.push({ playerId, score: score || 0, kind: kind || 'score' });
+    const index = game.players.findIndex(p => p.id === playerId);
     if (game.mode !== 'sectors' || kind !== 'hit') game.activeId = game.players[(index + 1) % game.players.length].id;
     if (finishingRound) {
-      game.finishQueue.shift();
+      const row = standings(game).find(p => p.id === playerId);
+      const finished = isFinishedPlayer(game, row);
+      if (!(game.mode === 'sectors' && kind === 'hit' && !finished)) {
+        game.finishQueue.shift();
+        if (!finished) game.finishQueue.push(playerId);
+      }
       if (game.finishQueue.length) game.activeId = game.finishQueue[0];
       return game;
     }
     const found = findWinner(game);
-    if (found) {
-      game.winnerId = found.id;
-      game.finishTurnIndex = found.turnIndex;
-      if (game.mode === 'x01') {
-        const rows = standings(game), winnerVisits = rows.find(p => p.id === found.id).visits;
-        for (let step = 1; step < game.players.length; step++) {
-          const id = game.players[(index + step) % game.players.length].id;
-          if (rows.find(p => p.id === id).visits < winnerVisits) game.finishOrder.push(id);
-        }
-        game.finishQueue = game.finishOrder.slice();
-      }
-    }
+    if (found) prepareFinish(game, found);
     return game;
   }
   function undo(game) {
@@ -163,7 +235,7 @@
       game.activeId = turn.playerId;
       if (index === game.finishTurnIndex) clearFinish(game);
       else if (game.winnerId && index > game.finishTurnIndex && game.finishOrder.includes(turn.playerId)) {
-        if (!game.finishQueue.includes(turn.playerId)) game.finishQueue.unshift(turn.playerId);
+        game.finishQueue = [turn.playerId, ...game.finishQueue.filter(id => id !== turn.playerId)];
       }
     }
     return game;
@@ -210,5 +282,5 @@
       Array.isArray(game.players) && game.players.length > 0 && game.players.every(p => p && typeof p.id === 'string' && typeof p.name === 'string') &&
       game.players.some(p => p.id === game.activeId) && Array.isArray(game.turns) && game.turns.every(t => t && Number.isFinite(t.score) && t.score >= 0 && game.players.some(p => p.id === t.playerId));
   }
-  return { SECTORS, AVATARS, create, standings, winner, winners, pendingFinish, finished, skipPlayer, record, undo, edit, reconcileFinish, migrate, valid };
+  return { SECTORS, AVATARS, checkoutRoute, create, standings, winner, winners, finishPositions, pendingFinish, finished, skipPlayer, record, undo, edit, reconcileFinish, migrate, valid };
 });

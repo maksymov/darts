@@ -81,7 +81,7 @@
     summary.rows.forEach(row=>{
       const champion=summary.winners.some(p=>p.id===row.id);
       if(champion)box(ctx,72,y-5,936,74,C.panel,12);
-      text(ctx,champion?'★':'·',94,y+43,29,champion?C.accent:C.muted,30,700);
+      text(ctx,summary.positions[row.id] ? summary.positions[row.id]+'.' : '·',94,y+43,29,champion?C.accent:C.muted,30,700);
       text(ctx,row.name,139,y+43,29,champion?C.accent:C.ink,605,champion?700:400);
       ctx.textAlign='right';text(ctx,summary.mode==='x01'?row.remaining:row.progress+' / 22',984,y+43,32,champion?C.accent:C.ink,220,700);ctx.textAlign='left';
       y+=82;

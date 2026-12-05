@@ -31,6 +31,14 @@ function run() {
     assert.match(E.commentFor(g).text,/Аня, Борис/);
     G.edit(g,1,0);assert.equal(E.summarize(g).winners.length,1);assert.equal(E.eventFor(g),'win');
   });
+  check('Match results include tied places and sort later finishers below them',()=>{
+    const g=G.create('x01',8,[...players,{name:'Вера'}]);G.record(g,8);
+    g.finishingRound=true;G.record(g,0);G.record(g,8);G.record(g,8);
+    const summary=E.summarize(g);
+    assert.deepEqual(summary.rows.map(p=>p.id),['p0','p2','p1']);
+    assert.deepEqual(summary.rows.map(p=>summary.positions[p.id]),[1,1,3]);
+    assert.deepEqual(summary.winners.map(p=>p.id),['p0','p2']);
+  });
   check('A new leader is detected after a full opening round',()=>{
     const g=G.create('x01',501,players);G.record(g,60);G.record(g,90);G.record(g,60);assert.equal(E.eventFor(g),'lead');
   });
@@ -40,6 +48,12 @@ function run() {
     for(let i=5;i<20;i++)G.record(g,0,'hit');assert.equal(E.eventFor(g),'bull');
     G.record(g,0,'hit');G.record(g,0,'hit');assert.equal(E.eventFor(g),'win');
     const s=E.summarize(g);assert.equal(s.winner.progress,22);assert.equal(s.award.title,'Коллекционер секторов');
+  });
+  check('The commentator reacts to poor X01 turns and passed sector turns only',()=>{
+    const g=G.create('x01',501,players);G.record(g,0);assert.equal(E.eventFor(g),'miss');
+    G.record(g,60);assert.equal(E.eventFor(g),null);
+    G.record(g,20);assert.equal(E.eventFor(g),'low');
+    const sectors=G.create('sectors',501,[players[0]]);G.record(sectors,0,'miss');assert.equal(E.eventFor(sectors),'miss');
   });
   check('No consecutive identical quote for the same event',()=>{
     const g=G.create('x01',501,players);G.record(g,0);const first=E.commentFor(g);assert.notEqual(E.commentFor(g,first.text).text,first.text);
