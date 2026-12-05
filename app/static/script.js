@@ -760,7 +760,7 @@
       announce(complete?`${result} Партия завершена.`:win?previousWinner?`${result} Осталось игроков: ${G.pendingFinish(game).length}.`:`${result} Остальным можно доиграть до конца.`:kind==='hit'?`Сектор закрыт. Следующая цель: ${G.SECTORS[G.standings(game).find(row=>row.id===p.id).progress]}.`:`Ход записан. Сейчас ходит ${next.name}.`);
       if(game.mode==='x01'&&scoreIconsEnabled){
         const emoji=S.iconFor(busted?0:score,scoreIconRanges);
-        if(emoji)flyScoreEmojis(p.id,emoji);
+        if(emoji)flyScoreEmojis(p.id);
       }
       if(win&&!previousWinner)celebrate();else if(!win&&!busted&&kind!=='miss')react(score);
       if(busted)toast(`${p.name}: перебор. Остаток не изменился.`);
@@ -817,13 +817,15 @@
     if(!effects||motionMedia.matches)return;
     for(let i=0;i<40;i++){const el=document.createElement('i');el.className='confetti-piece';el.style.left=(Math.random()*100)+'%';el.style.background=['#198754','#ffc107','#dc3545'][i%3];el.style.animationDelay=(Math.random()*.4)+'s';$('confetti').append(el);setTimeout(()=>el.remove(),2700);}
   }
-  function flyScoreEmojis(playerId,emoji) {
+  function flyScoreEmojis(playerId) {
     if(!effects||motionMedia.matches)return;
     requestAnimationFrame(()=>{
       const card=Array.from(document.querySelectorAll('.player-card')).find(item=>item.dataset.playerId===playerId);
-      const avatar=card&&card.querySelector('.avatar');
-      if(!avatar)return;
-      const rect=avatar.getBoundingClientRect(),startX=rect.left+rect.width/2,startY=rect.top+rect.height/2;
+      const icon=card&&card.querySelector('.player-score-column:last-child .player-score-icon');
+      if(!icon)return;
+      const emoji=icon.textContent.trim();
+      if(!emoji)return;
+      const rect=icon.getBoundingClientRect(),startX=rect.left+rect.width/2,startY=rect.top+rect.height/2;
       for(let i=0;i<5;i++){
         const angle=Math.random()*Math.PI*2,distance=100+Math.random()*150,duration=800+Math.random()*1700,particle=document.createElement('span');
         particle.className='score-flying-emoji';particle.textContent=emoji;particle.setAttribute('aria-hidden','true');

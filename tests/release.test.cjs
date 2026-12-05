@@ -36,6 +36,25 @@ async function run() {
     }
   });
 
+  await check('Landscape phones keep checkout text, avatars and stats in compact cards', () => {
+    const appStyle = fs.readFileSync('app/static/style.css', 'utf8');
+    const start = appStyle.lastIndexOf('@media(max-width:900px) and (orientation:landscape){');
+    const end = appStyle.indexOf('\n}', start);
+    const rules = appStyle.slice(start, end);
+    assert.match(rules, /\.tv\.game-active \.game-sidebar \.checkout-board\{display:none\}/);
+    assert.match(rules, /\.tv\.game-active \.players-grid\.mobile-player-grid \.player-top \.avatar\{display:inline-grid/);
+    assert.match(rules, /\.tv\.game-active \.players-grid\.mobile-player-grid \.player-score-icon,\s*\.tv\.tv-results \.players-grid\.mobile-player-grid \.player-score-icon\{font-size:\.5em\}/);
+    assert.match(rules, /\.tv\.game-active \.players-grid\.mobile-player-grid \.player-bottom,\s*\.tv\.tv-results \.players-grid\.mobile-player-grid \.player-bottom\{\s*display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  });
+
+  await check('Score emoji animation starts at the latest chart icon', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const animation = appScript.slice(appScript.indexOf('function flyScoreEmojis('), appScript.indexOf('function react('));
+    assert.match(animation, /player-score-column:last-child \.player-score-icon/);
+    assert.match(animation, /const rect=icon\.getBoundingClientRect\(\)/);
+    assert.doesNotMatch(animation, /querySelector\('\.avatar'\)/);
+  });
+
   await check('Both entry points honour the saved previous version', () => {
     const appStartup = fs.readFileSync('app/index.html', 'utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1];
     for (const [script, legacyUrl] of [[startup, 'legacy/'], [appStartup, '../legacy/']]) {

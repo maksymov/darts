@@ -1,4 +1,4 @@
-const CACHE_NAME = 'darts-app-cache-2026-12-05-v4';
+const CACHE_NAME = 'darts-app-cache-2026-12-05-v6';
 const urlsToCache = [
   './', './index.html', './static/game.js', './static/match-extras.js', './static/match-card.js', './static/score-icons.js', './static/script.js', './static/style.css',
   './static/manifest.json', './static/img/icon-192x192.png',

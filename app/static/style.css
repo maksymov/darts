@@ -565,6 +565,24 @@
   .tv.game-active .players-grid.mobile-player-grid,
   .tv.tv-results .players-grid.mobile-player-grid{--mobile-player-card-height:100px}
 }
+@media(max-width:900px) and (orientation:landscape){
+  .tv.game-active .game-sidebar .checkout-helper{height:auto;min-height:0;margin:0 0 4px;padding:4px 8px}
+  .tv.game-active .game-sidebar .checkout-board{display:none}
+  .tv.game-active .game-sidebar .checkout-copy{width:100%}
+  .tv.game-active .players-grid.mobile-player-grid .player-top .avatar{display:inline-grid;width:24px;height:24px;font-size:14px}
+  .tv.game-active .players-grid.mobile-player-grid .player-score-icon,
+  .tv.tv-results .players-grid.mobile-player-grid .player-score-icon{font-size:.5em}
+  .tv.game-active .players-grid.mobile-player-grid .player-bottom,
+  .tv.tv-results .players-grid.mobile-player-grid .player-bottom{
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.1em;font-size:clamp(8px,1.2vw,11px)
+  }
+  .tv.game-active .players-grid.mobile-player-grid .player-bottom span,
+  .tv.tv-results .players-grid.mobile-player-grid .player-bottom span{min-width:0;overflow:hidden;white-space:nowrap}
+  .tv.game-active .players-grid.mobile-player-grid .player-bottom span:nth-child(2),
+  .tv.tv-results .players-grid.mobile-player-grid .player-bottom span:nth-child(2){text-align:center}
+  .tv.game-active .players-grid.mobile-player-grid .player-bottom span:last-child,
+  .tv.tv-results .players-grid.mobile-player-grid .player-bottom span:last-child{text-align:right}
+}
 @media(max-width:600px){
   .tv .site-header{flex-wrap:nowrap;gap:8px;min-height:56px;padding:6px 5%}
   .tv .brand{min-height:0;height:40px;gap:5px;padding:0;font-size:24px}
