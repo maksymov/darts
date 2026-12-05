@@ -3,6 +3,7 @@
   'use strict';
   const G = window.DartsGame;
   const E = window.DartsExtras;
+  const S = window.DartsScoreIcons;
   const $ = id => document.getElementById(id);
   const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const storage = {
@@ -10,6 +11,8 @@
     setItem(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
   };
   const welcomeKey = 'darts.release-welcome.v1';
+  const scoreIconsEnabledKey = 'darts.score-icons.enabled.v1';
+  const scoreIconRangesKey = 'darts.score-icons.ranges.v1';
   const checkoutColors = ['#ffc107','#0dcaf0','#20c997'];
   let showWelcome = false, welcomeStorageError = false;
   try {
@@ -113,10 +116,13 @@
     }
   }
   let view = 'home', buffer = '', historyExpanded = false, gameHistoryEntry = false, leavingGameHistory = false;
+  let helpReturnView = 'home', helpReturnScroll = {x:0,y:0,main:0}, helpHistoryEntry = false, leavingHelpHistory = false;
   let theme = storage.getItem('theme') || 'dark';
   let checkoutMode = storage.getItem('darts.checkout') === 'any' ? 'any' : 'double';
   let effects = storage.getItem('darts.effects') !== 'false';
   let commentator = storage.getItem('darts.commentator') === null ? effects : storage.getItem('darts.commentator') !== 'false';
+  let scoreIconsEnabled = storage.getItem(scoreIconsEnabledKey) !== 'false';
+  let scoreIconRanges = loadScoreIconRanges();
   let comment = idleComment('', game ? game.players.find(p=>p.id===game.activeId).name : ''), cardRequest = 0, cardExport = null;
   function draftFromGame() {
     return game.players.map(p => {
@@ -166,7 +172,7 @@
   function render(focus, scrollFocus) {
     const event=game?E.eventFor(game):null;
     if(view!=='game'||!commentator||!poorCommentEvents.has(event)||comment.event!==event)hideCommentatorToast();
-    $('main').innerHTML = view === 'home' ? homeHTML() : gameHTML();
+    $('main').innerHTML = view === 'home' ? homeHTML() : view === 'help' ? helpHTML() : gameHTML();
     applyTheme();
     fitPlayers();
     if (focus) focusTo(focus, scrollFocus);
@@ -349,6 +355,7 @@
         if (!bust) remainingByPlayer.set(turn.playerId, remaining - turn.score);
       }
     }
+    const circleIcon = score => scoreIconsEnabled ? S.iconFor(score, scoreIconRanges) : '';
     const cardRows = complete ? rows.slice().sort((a,b)=>(finishPlaces[a.id]||Infinity)-(finishPlaces[b.id]||Infinity)) : rows;
     const cards = cardRows.map(p => {
       const place = finishPlaces[p.id];
@@ -359,12 +366,12 @@
       const scores = scoresByPlayer.get(p.id) || [];
       const average = scores.length ? (scores.reduce((total, score) => total + score, 0) / scores.length).toLocaleString('ru-RU', {maximumFractionDigits:1}) : '—';
       const chart = scores.length
-        ? `<div class="player-score-chart" role="img" aria-label="Очки за круг: ${scores.join(', ')}">${scores.map((score,index)=>`<span aria-hidden="true" title="Круг ${index+1}: ${score}" style="height:${Math.max(2,score/180*100)}%"></span>`).join('')}</div>`
+        ? `<div class="player-score-chart" role="img" aria-label="Очки за круг: ${scores.join(', ')}">${scores.map((score,index)=>`<span class="player-score-column" aria-hidden="true" title="Круг ${index+1}: ${score}" style="--bar-height:${Math.min(60,Math.max(2,score/180*60))}%"><span class="player-score-bar"></span><span class="player-score-icon">${circleIcon(score)}</span></span>`).join('')}</div>`
         : '';
       const bottom = game.mode==='x01'
-        ? `<div class="player-bottom"><span><span class="last-label-full">Последний:</span><span class="last-label-short">Посл.:</span> <strong>${p.last===null?'—':esc(p.last)}</strong></span><span>Макс.: <strong>${p.best===null?'—':p.best}</strong></span><span title="Среднее количество очков за круг"><span class="average-label-full">Среднее:</span><span class="average-label-short">Ср.:</span> <strong>${average}</strong></span></div>`
+        ? `<div class="player-bottom"><span>Посл.: <strong>${p.last===null?'—':esc(p.last)}</strong></span><span>Макс.: <strong>${p.best===null?'—':p.best}</strong></span><span title="Среднее количество очков за круг">Сред: <strong>${average}</strong></span></div>`
         : '';
-      return `<article class="player-card ${isActive?'active':''}" aria-label="${esc(p.name)}, ${game.mode==='x01'?'осталось '+remaining:'цель '+remaining}${isActive?', сейчас ходит':''}"><div class="player-top"><span class="avatar" aria-hidden="true">${p.avatar}</span><div class="player-title"><h2 class="${leader?'leader-name':''}"><button class="player-name-menu" data-action="player-menu" data-player="${p.id}" aria-label="Настройки игрока ${esc(p.name)}" aria-haspopup="dialog">${esc(p.name)} ${leader?'<span aria-label="лидер">♛</span>':''}</button></h2></div></div><div class="turn-label ${gap?'has-gap':''}">${statusLabel}</div><div class="remaining">${remaining}</div>${game.mode==='x01'?chart:''}${game.mode==='sectors'?`<div class="progress-bar" aria-label="Пройдено ${p.progress} из 22"><span style="width:${p.progress/22*100}%"></span></div>`:''}${bottom}</article>`;
+      return `<article class="player-card ${isActive?'active':''}" data-player-id="${esc(p.id)}" aria-label="${esc(p.name)}, ${game.mode==='x01'?'осталось '+remaining:'цель '+remaining}${isActive?', сейчас ходит':''}"><div class="player-top"><span class="avatar" aria-hidden="true">${p.avatar}</span><div class="player-title"><h2 class="${leader?'leader-name':''}"><button class="player-name-menu" data-action="player-menu" data-player="${p.id}" aria-label="Настройки игрока ${esc(p.name)}" aria-haspopup="dialog">${esc(p.name)} ${leader?'<span aria-label="лидер">♛</span>':''}</button></h2></div></div><div class="turn-label ${gap?'has-gap':''}">${statusLabel}</div><div class="remaining">${remaining}</div>${game.mode==='x01'?chart:''}${game.mode==='sectors'?`<div class="progress-bar" aria-label="Пройдено ${p.progress} из 22"><span style="width:${p.progress/22*100}%"></span></div>`:''}${bottom}</article>`;
     }).join('');
     const controller = win && !finishingRound
       ? '<aside class="controller"><div class="eyebrow">ПОБЕДИТЕЛЬ ОПРЕДЕЛЁН</div><h2>Отличная партия.</h2><p class="mode-description">Остальные игроки могут продолжить до финиша.</p><button class="submit-score" data-action="home">Выбрать игру →</button></aside>'
@@ -377,6 +384,11 @@
   function controllerHTML(active) {
     return `<aside class="controller"><div class="score-controls"><div id="checkout-helper" class="checkout-helper" aria-live="polite">${checkoutHelperContents(active)}</div><div class="controller-heading"><strong>Ход: ${esc(active.name)}</strong><span>3 дротика</span></div><label class="score-display"><span>Очки<br>за ход</span><input id="score-input" type="text" inputmode="none" pattern="[0-9+]*" maxlength="11" autocomplete="off" aria-label="Очки за ход, например 12+8+24" placeholder="—" value="${buffer}" readonly></label>${keypadHTML()}<button id="submit-score" class="primary submit-score" data-action="submit">Записать ход →</button><button class="undo-button" data-action="undo" ${!game.turns.length?'disabled':''}>↶ Отменить ход</button></div><div class="controller-foot">Цифры на клавиатуре тоже работают · Enter ↵</div></aside>`;
   }
+  function checkoutTargetText(target) {
+    if (target.type === 'triple') return `Т${target.sector}`;
+    if (target.type === 'double') return `Д${target.sector}`;
+    return target.type === 'single' ? String(target.sector) : target.label;
+  }
   function checkoutHelperContents(active) {
     const current = G.standings(game).find(player => player.id === active.id);
     const throws = buffer.split('+').filter(Boolean).map(Number);
@@ -387,10 +399,10 @@
     const message = remaining === 0 ? 'Счёт закрыт'
       : remaining < 0 ? 'Перебор · остаток без изменений'
       : !darts ? 'Передайте ход'
-      : route ? route.map(target => target.label).join(' → ')
+      : route ? route.map(checkoutTargetText).join(' → ')
       : `Нет маршрута за ${darts} ${plural(darts,'дротик','дротика','дротиков')}`;
     const board = checkoutBoardSVG(route);
-    const routeText = route ? route.map((target,index)=>`<span style="color:${checkoutColors[index%checkoutColors.length]}">${target.label}</span>`).join(' → ') : message;
+    const routeText = route ? route.map((target,index)=>`<span style="color:${checkoutColors[index%checkoutColors.length]}">${checkoutTargetText(target)}</span>`).join(' → ') : message;
     return `<div class="checkout-board">${board}</div><div class="checkout-copy"><span class="checkout-turn">Ход · ${esc(active.name)}</span><span class="checkout-remaining">Остаток · ${Math.max(shownRemaining,0)}</span><strong>${routeText}</strong><small>${checkoutMode==='double'?'Финиш удвоением':'Финиш любым попаданием'}</small></div>`;
   }
   function updateCheckoutHelper() {
@@ -404,7 +416,7 @@
     const hits=(type,sector)=>route?route.map((target,index)=>({target,index})).filter(({target})=>
       target.type===type&&(type==='bull'||type==='outer-bull'||target.sector===sector)): [];
     const getColor=(type,sector)=>{const hit=hits(type,sector)[0];return hit?checkoutColors[hit.index%checkoutColors.length]:null;};
-    const labels=route?route.map(target=>target.label).join(', '):'маршрут недоступен за оставшиеся дротики';
+    const labels=route?route.map(checkoutTargetText).join(', '):'маршрут недоступен за оставшиеся дротики';
     const segments=order.map((n,i)=>{
       const a=-99+i*18,b=a+18,pos=point(145,a+9),alternate=i%2;
       const outer=getColor('single',n),inner=getColor('single',n),triple=getColor('triple',n),double=getColor('double',n);
@@ -442,6 +454,8 @@
     document.querySelector('.dialog').classList.toggle('name-dialog',type==='name');
     document.querySelector('.dialog').classList.toggle('help-dialog',type==='help');
     document.querySelector('.dialog').classList.toggle('settings-dialog',type==='settings');
+    document.querySelector('.dialog').classList.toggle('score-icons-dialog',type==='score-icons');
+    document.querySelector('.dialog').classList.toggle('score-icon-picker-dialog',type==='score-icon-picker');
     document.querySelector('.dialog').classList.toggle('version-dialog',type==='version-confirm'||type==='release-welcome');
     if($('modal').hidden)returnFocus=token(document.activeElement);
     modalType=type||'';modalData=data||{};
@@ -454,7 +468,7 @@
   function closeModal() {
     if(modalType==='release-welcome' && !storage.setItem(welcomeKey,'seen')) welcomeStorageError=true;
     if(modalType==='card')releaseCard();
-    document.querySelector('.dialog').classList.remove('match-card-dialog','name-dialog','native-name-input','help-dialog','settings-dialog','version-dialog');
+    document.querySelector('.dialog').classList.remove('match-card-dialog','name-dialog','native-name-input','help-dialog','settings-dialog','score-icons-dialog','score-icon-picker-dialog','version-dialog');
     $('modal').hidden=true;modalType='';modalData={};$('main').removeAttribute('aria-hidden');
     document.querySelectorAll('[inert]').forEach(el=>el.inert=false);document.body.style.overflow='';focusTo(returnFocus);
     if(welcomeStorageError){toast('Не удалось сохранить настройки в памяти браузера.');welcomeStorageError=false;}
@@ -477,7 +491,149 @@
     openModal(title,`<label class="field-label" for="dialog-number">${type==='custom'?'Стартовый счёт от 1 до 9999':'Очки за ход: от 0 до 180'}</label><label class="score-display"><input id="dialog-number" aria-label="${type==='custom'?'Стартовый счёт':'Исправленный результат'}" inputmode="none" maxlength="${type==='custom'?4:3}" value="${value}" readonly></label>${keypadHTML(true)}<div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="save-number">Сохранить</button></div>${type==='edit'?'<button class="undo-button" data-action="edit-bust">Отметить как перебор</button>':''}`,type,data);
   }
   function settingsDialog() {
-    openModal('Ваше табло',`<div class="settings-group"><span class="field-label">Цветовая схема</span><div class="settings-choices">${[['dark','Тёмная'],['light','Светлая'],['auto','Системная']].map(([v,t])=>`<button data-action="theme" data-value="${v}" class="${theme===v?'selected':''}" aria-pressed="${theme===v}">${t}</button>`).join('')}</div></div><div class="settings-group"><span class="field-label">Маршрут закрытия на мишени</span><div class="settings-choices checkout-choices">${[['double','Удвоением'],['any','Любым попаданием']].map(([v,t])=>`<button data-action="checkout-mode" data-value="${v}" class="${checkoutMode===v?'selected':''}" aria-pressed="${checkoutMode===v}">${t}</button>`).join('')}</div></div><p class="settings-note">Настройка меняет подсказку маршрута. Точный ноль засчитывается как обычно.</p><div class="menu-stack"><button data-action="effects" aria-pressed="${effects}">Анимации и конфетти: ${effects?'вкл.':'выкл.'}</button><button data-action="commentator" aria-pressed="${commentator}">Ишак-комментатор: ${commentator?'вкл.':'выкл.'}</button><button data-action="legacy-version">Перейти на предыдущую версию →</button></div>`,'settings');
+    openModal('Ваше табло',`<div class="settings-group"><span class="field-label">Цветовая схема</span><div class="settings-choices">${[['dark','Тёмная'],['light','Светлая'],['auto','Системная']].map(([v,t])=>`<button data-action="theme" data-value="${v}" class="${theme===v?'selected':''}" aria-pressed="${theme===v}">${t}</button>`).join('')}</div></div><div class="settings-group"><span class="field-label">Маршрут закрытия на мишени</span><div class="settings-choices checkout-choices">${[['double','Удвоением'],['any','Любым попаданием']].map(([v,t])=>`<button data-action="checkout-mode" data-value="${v}" class="${checkoutMode===v?'selected':''}" aria-pressed="${checkoutMode===v}">${t}</button>`).join('')}</div></div><p class="settings-note">Настройка меняет подсказку маршрута. Точный ноль засчитывается как обычно.</p><div class="menu-stack"><button data-action="effects" aria-pressed="${effects}">Анимации и конфетти: ${effects?'вкл.':'выкл.'}</button><button data-action="commentator" aria-pressed="${commentator}">Ишак-комментатор: ${commentator?'вкл.':'выкл.'}</button><button data-action="score-icons-toggle" aria-pressed="${scoreIconsEnabled}">Значки диаграммы: ${scoreIconsEnabled?'вкл.':'выкл.'}</button><button data-action="score-icons-config">Настроить диапазоны и эмодзи →</button><button data-action="legacy-version">Перейти на предыдущую версию →</button></div>`,'settings');
+  }
+  function loadScoreIconRanges() {
+    const raw = storage.getItem(scoreIconRangesKey);
+    if (raw === null) return S.defaults();
+    try { return S.normalize(JSON.parse(raw)); }
+    catch (error) {
+      console.error('Не удалось загрузить диапазоны значков.', error);
+      return S.defaults();
+    }
+  }
+  function scoreIconRangesDialog(ranges) {
+    const rows = ranges.map((range,index) => {
+      const selectedEmoji = !range.emoji ? '__none' : S.EMOJI_PRESETS.includes(range.emoji) ? range.emoji : '🤡';
+      const icon = selectedEmoji==='__none' ? '＋' : selectedEmoji;
+      return `<div class="score-icon-range"><label>От<input type="number" min="0" max="180" step="1" aria-label="Начало диапазона ${index+1}" value="${esc(range.min)}" data-score-icon-min></label><label>До<input type="number" min="0" max="180" step="1" aria-label="Конец диапазона ${index+1}" value="${esc(range.max)}" data-score-icon-max></label><span class="score-icon-emoji-label">Эмодзи</span><button class="score-icon-pick" data-action="score-icons-pick" data-index="${index}" data-value="${esc(selectedEmoji)}" aria-label="Выбрать эмодзи для диапазона ${index+1}">${esc(icon)}</button><button data-action="score-icons-remove" data-index="${index}" aria-label="Удалить диапазон ${index+1}">×</button></div>`;
+    }).join('');
+    openModal('Значки диаграммы',`<p>Границы — целые числа от 0 до 180 без пересечений. Нажмите на значок, чтобы выбрать эмодзи.</p><div class="score-icon-range-list">${rows||'<p class="settings-note">Диапазонов пока нет. Добавьте нужные или сохраните пустой список, чтобы убрать все значки.</p>'}</div><div class="score-icon-range-toolbar"><button data-action="score-icons-add" ${ranges.length>=181?'disabled':''}>＋ Добавить диапазон</button><button data-action="score-icons-reset">Восстановить исходные</button><span>Сброс применится после сохранения.</span></div><div class="dialog-actions"><button data-action="score-icons-back">Отмена</button><button class="primary" data-action="score-icons-save">Сохранить</button></div>`,'score-icons');
+  }
+  function scoreIconPickerDialog(ranges,index) {
+    const emoji = ranges[index].emoji;
+    const selected = !emoji ? '__none' : S.EMOJI_PRESETS.includes(emoji) ? emoji : '🤡';
+    const choices = [{value:'__none',label:'Без эмодзи',icon:'∅'},...S.EMOJI_PRESETS.map(value=>({value,label:`Эмодзи ${value}`,icon:value}))];
+    const buttons = choices.map(choice => `<button data-action="score-icons-choice" data-index="${index}" data-value="${esc(choice.value)}" aria-label="${esc(choice.label)}" aria-pressed="${selected===choice.value}">${esc(choice.icon)}</button>`).join('');
+    openModal('Выберите эмодзи',`<div class="score-icon-picker-grid">${buttons}</div><div class="dialog-actions"><button data-action="score-icons-picker-back">Назад</button></div>`,'score-icon-picker',{ranges,index});
+    focusTo(`score-icons-choice||${selected}|${index}`);
+  }
+  function scoreIconRangesFromDialog() {
+    return Array.from(document.querySelectorAll('.score-icon-range')).map(row => {
+      const readNumber = selector => {
+        const value = row.querySelector(selector).value.trim();
+        return value === '' ? NaN : Number(value);
+      };
+      const selected = row.querySelector('[data-action="score-icons-pick"]').dataset.value;
+      return {
+        min:readNumber('[data-score-icon-min]'),
+        max:readNumber('[data-score-icon-max]'),
+        emoji:selected==='__none'?'':selected
+      };
+    });
+  }
+  function helpHTML() {
+    return `<article class="help-page" aria-labelledby="help-title">
+      <div class="help-page-heading">
+        <div><div class="eyebrow">СПРАВКА</div><h1 id="help-title">Правила и управление</h1></div>
+        <button class="quiet-button" data-action="help-back">← Назад</button>
+      </div>
+      <div class="help-content">
+        <section class="help-section">
+          <h3>Начало партии</h3>
+          <ol>
+            <li>Выберите режим: <strong>Быстрая партия</strong> — 301, <strong>Классика</strong> — 501, <strong>По секторам</strong> или задайте свой стартовый счёт от 1 до 9999.</li>
+            <li>Нажмите на имя игрока, чтобы изменить имя и аватар. Кнопка <strong>Новый игрок</strong> добавляет участника; сохранённого игрока можно добавить из списка.</li>
+            <li>До первого записанного хода можно перемешать очередь. Затем нажмите <strong>Начать игру</strong>. Если сохранена незавершённая партия, продолжите её или подтвердите начало новой.</li>
+          </ol>
+        </section>
+        <section class="help-section">
+          <h3>X01: 301, 501 или свой счёт</h3>
+          <p>Побеждает тот, кто первым уменьшит остаток ровно до нуля. За ход игрок бросает до трёх дротиков. Введите сумму за подход одним числом или разделите результаты знаком <strong>+</strong>, например <strong>20+17+5</strong>, затем нажмите <strong>Записать ход</strong>. Допустимая сумма — целое число от 0 до 180; ноль означает, что очки не набраны.</p>
+          <p>Если сумма больше остатка, это перебор: остаток не меняется, а очередь переходит дальше. Удвоение или любой сектор в настройках меняют только подсказку на мишени — приложение не проверяет фактическое попадание. Подсказка строит маршрут из остатка и числа оставшихся дротиков.</p>
+        </section>
+        <section class="help-section">
+          <h3>Игра «По секторам»</h3>
+          <p>Цели идут по порядку: сектора <strong>1–20</strong>, внешний центр <strong>25</strong> и яблочко <strong>50</strong> — всего 22 цели. Приложение не считывает попадание с мишени: если попали в показанную цель, нажмите <strong>Попал!</strong>; цель сменится, а ход останется у вас. Когда подход окончен, нажмите <strong>Передать ход</strong>.</p>
+          <p>Первый игрок, закрывший все цели, выигрывает. После первого финиша можно дать остальным доиграть до конца.</p>
+        </section>
+        <section class="help-section">
+          <h3>Карточки, статистика и диаграмма</h3>
+          <ul>
+            <li>Большое число — остаток в X01 или следующая цель в игре по секторам. Под ним показано, кто лидирует и насколько остальные отстают.</li>
+            <li>В X01 столбики показывают очки за каждый ход; внизу — последний результат, лучший результат за ход и среднее за записанные ходы (перебор учитывается как ноль). Перебор не уменьшает остаток.</li>
+            <li>Эмодзи над столбиком выбирается по очкам за этот ход. По умолчанию: 💩 — 0–9, 👨‍🦽 — 10–17, 🫎 — 18–25, 💪 — 60–68 и 70–99, 🫦 — 69, 😎 — 100–139, 👑 — 140–180. Для 26–59 значок не задан.</li>
+            <li>В настройках можно выключить значки, изменить диапазоны от 0 до 180 и выбрать эмодзи из списка. Анимации разлетаются от аватара; их можно выключить отдельно.</li>
+          </ul>
+        </section>
+        <section class="help-section">
+          <h3>Очередь, история и исправление ошибок</h3>
+          <ul>
+            <li>Кнопка <strong>Отменить ход</strong> убирает последний записанный ход и возвращает очередь.</li>
+            <li>Нажмите на результат в истории, чтобы исправить старый ход. Приложение пересчитает остатки, прогресс и победителя.</li>
+            <li>В игре по секторам попадание продвигает цель, а передача хода записывается в историю. Оба события можно исправить.</li>
+            <li>Через меню <strong>⋯</strong> можно добавить игрока или начать партию заново. В меню имени игрока доступны переименование, перестановка и удаление из партии.</li>
+          </ul>
+        </section>
+        <section class="help-section">
+          <h3>Финиш и карточка матча</h3>
+          <p>После победы первого игрока нажмите <strong>Доиграть до конца</strong>, если остальные тоже хотят завершить партию. Игроки, закончившие в одном круге, делят место. Когда все финишировали, откройте <strong>Карточку матча</strong>, чтобы сохранить результат в PNG или отправить его, если устройство поддерживает отправку файлов.</p>
+        </section>
+        <section class="help-section">
+          <h3>Настройки и комментатор</h3>
+          <p>В меню ⚙ доступны тёмная, светлая и системная темы; режим подсказки закрытия X01; анимации и конфетти; ишак-комментатор; значки диаграммы и настройка их диапазонов. Комментатор шутит о переборе, промахе или небольшом наборе очков, обращается к игрокам по имени и не влияет на счёт. Эти настройки сохраняются в браузере.</p>
+        </section>
+        <section class="help-section">
+          <h3>Управление</h3>
+          <div class="help-rows">
+            <div class="help-row"><strong>Мышь / касание</strong><span>Нажимайте кнопки и поля</span></div>
+            <div class="help-row"><strong>Стрелки / Tab</strong><span>Перемещение по элементам, если браузер передаёт клавиши</span></div>
+            <div class="help-row"><strong>OK / Enter</strong><span>Нажать выбранное; в секторах Enter отмечает попадание</span></div>
+            <div class="help-row"><strong>Цифры 0–9</strong><span>Ввод очков в X01</span></div>
+            <div class="help-row"><strong>Backspace</strong><span>Удалить последнюю цифру</span></div>
+            <div class="help-row"><strong>Escape / Назад</strong><span>Закрыть окно; затем очистить ввод; затем выйти из партии</span></div>
+            <div class="help-row"><strong>Точка на нампаде</strong><span>Передать ход; в X01 — без записи результата</span></div>
+          </div>
+          <p>На телевизорах стрелки могут двигать указатель или переключать фокус — это зависит от браузера. Кнопка <strong>Схема нампада</strong> показывает раскладку клавиш.</p>
+        </section>
+        <section class="help-section">
+          <h3>Сохранение и обновления</h3>
+          <p>Партия и список игроков хранятся только в этом браузере и не синхронизируются между устройствами. При появлении новой версии нажмите <strong>Перезагрузить</strong>; записанные ходы сохранятся, а незаписанный ввод может потребовать подтверждения перед перезагрузкой.</p>
+        </section>
+      </div>
+      <div class="help-footer">
+        <div class="help-actions"><button data-action="numpad-help">Схема нампада →</button><button class="primary" data-action="help-back">Вернуться</button></div>
+        <nav class="help-links" aria-label="Ссылки проекта"><a href="https://github.com/maksymov/darts" target="_blank" rel="noopener">GitHub ↗</a><a href="https://vk.com/maksymov.vlad" target="_blank" rel="noopener" aria-label="Автор ВКонтакте">ВК ↗</a><a href="https://t.me/MaKcuMoB" target="_blank" rel="noopener">Telegram ↗</a></nav>
+      </div>
+    </article>`;
+  }
+  function pushHelpHistory() {
+    try {
+      window.history.pushState({dartsHelp:true},'');
+      helpHistoryEntry=true;
+    } catch(error) {
+      console.warn('Не удалось добавить справку в историю браузера.',error);
+      helpHistoryEntry=false;
+    }
+  }
+  function openHelp() {
+    if(view==='help'){window.scrollTo(0,0);return;}
+    helpReturnView=view;
+    helpReturnScroll={x:window.scrollX,y:window.scrollY,main:$('main').scrollTop};
+    pushHelpHistory();
+    view='help';render();
+    requestAnimationFrame(()=>window.scrollTo(0,0));
+  }
+  function closeHelp(fromHistory=false) {
+    if(view!=='help')return;
+    if(!fromHistory&&helpHistoryEntry){leavingHelpHistory=true;window.history.back();return;}
+    helpHistoryEntry=false;leavingHelpHistory=false;view=helpReturnView;
+    render();
+    requestAnimationFrame(()=>{
+      $('main').scrollTop=helpReturnScroll.main;
+      window.scrollTo(helpReturnScroll.x,helpReturnScroll.y);
+      document.querySelector('[data-action="help"]')?.focus({preventScroll:true});
+    });
   }
   function numpadHelp() {
     const keys=[
@@ -496,7 +652,7 @@
       <text x="420" y="117">Enter</text><text x="420" y="138">X01: записать ход</text><text x="420" y="159">Секторы: попадание</text>
       <path d="M415 150 H392 M398 144 L392 150 L398 156"/>
     </g>`;
-    openModal('Физический нампад',`<p>Подключите USB- или Bluetooth-нампад.</p><div class="numpad-help-wide">${svg('0 0 640 207',annotations)}</div><div class="numpad-help-narrow">${svg('240 0 150 195','')}<div><p><strong>← Цифры 0–9</strong><br>X01: ввести очки</p><p><strong>← Enter</strong><br>X01: записать ход<br>Секторы: попадание</p><p><strong>← Точка / запятая</strong><br>Передать ход; в X01 — без введённых очков</p></div></div><div class="help-actions"><button data-action="help">← Назад</button><button class="primary" data-action="close">Понятно</button></div>`,'help');
+    openModal('Физический нампад',`<p>Подключите USB- или Bluetooth-нампад.</p><div class="numpad-help-wide">${svg('0 0 640 207',annotations)}</div><div class="numpad-help-narrow">${svg('240 0 150 195','')}<div><p><strong>← Цифры 0–9</strong><br>X01: ввести очки</p><p><strong>← Enter</strong><br>X01: записать ход<br>Секторы: попадание</p><p><strong>← Точка / запятая</strong><br>Передать ход; в X01 — без введённых очков</p></div></div><div class="help-actions"><button data-action="close">← Назад</button><button class="primary" data-action="close">Понятно</button></div>`,'help');
   }
   function savedPlayersDialog() {
     openModal('Сохранённые игроки',`<p>Имена хранятся только в этом браузере. Выберите игрока для партии или измените его данные.</p><div class="saved-manage-list">${savedPlayers.map(p=>{
@@ -602,6 +758,10 @@
       const next=game.players.find(p=>p.id===game.activeId);
       const winners=G.winners(game), result=winners.length>1?`Ничья: ${winners.map(w=>w.name).join(', ')}.`:win?`${win.name} побеждает!`:'';
       announce(complete?`${result} Партия завершена.`:win?previousWinner?`${result} Осталось игроков: ${G.pendingFinish(game).length}.`:`${result} Остальным можно доиграть до конца.`:kind==='hit'?`Сектор закрыт. Следующая цель: ${G.SECTORS[G.standings(game).find(row=>row.id===p.id).progress]}.`:`Ход записан. Сейчас ходит ${next.name}.`);
+      if(game.mode==='x01'&&scoreIconsEnabled){
+        const emoji=S.iconFor(busted?0:score,scoreIconRanges);
+        if(emoji)flyScoreEmojis(p.id,emoji);
+      }
       if(win&&!previousWinner)celebrate();else if(!win&&!busted&&kind!=='miss')react(score);
       if(busted)toast(`${p.name}: перебор. Остаток не изменился.`);
     } catch(error) { toast(error.message); }
@@ -657,14 +817,78 @@
     if(!effects||motionMedia.matches)return;
     for(let i=0;i<40;i++){const el=document.createElement('i');el.className='confetti-piece';el.style.left=(Math.random()*100)+'%';el.style.background=['#198754','#ffc107','#dc3545'][i%3];el.style.animationDelay=(Math.random()*.4)+'s';$('confetti').append(el);setTimeout(()=>el.remove(),2700);}
   }
+  function flyScoreEmojis(playerId,emoji) {
+    if(!effects||motionMedia.matches)return;
+    requestAnimationFrame(()=>{
+      const card=Array.from(document.querySelectorAll('.player-card')).find(item=>item.dataset.playerId===playerId);
+      const avatar=card&&card.querySelector('.avatar');
+      if(!avatar)return;
+      const rect=avatar.getBoundingClientRect(),startX=rect.left+rect.width/2,startY=rect.top+rect.height/2;
+      for(let i=0;i<5;i++){
+        const angle=Math.random()*Math.PI*2,distance=100+Math.random()*150,duration=800+Math.random()*1700,particle=document.createElement('span');
+        particle.className='score-flying-emoji';particle.textContent=emoji;particle.setAttribute('aria-hidden','true');
+        particle.style.left=`${startX}px`;particle.style.top=`${startY}px`;
+        particle.style.setProperty('--score-emoji-x',`${Math.cos(angle)*distance}px`);
+        particle.style.setProperty('--score-emoji-y',`${Math.sin(angle)*distance}px`);
+        particle.style.setProperty('--score-emoji-rotation',`${Math.random()*100-50}deg`);
+        particle.style.animationDuration=`${duration}ms`;particle.style.animationDelay=`${i*100}ms`;
+        document.body.append(particle);setTimeout(()=>particle.remove(),duration+i*100+100);
+      }
+    });
+  }
   function react(score) {
     if(game.mode==='x01'&&score>=100)celebrate();
   }
   function handleAction(button) {
     const action=button.dataset.action,value=button.dataset.value,player=button.dataset.player,index=Number(button.dataset.index);
     if(action==='close'){closeModal();return;}
-    if(action==='home'){if(!$('modal').hidden)closeModal();goHome();return;}
+    if(action==='home'){
+      if(!$('modal').hidden)closeModal();
+      if(view==='help'){helpReturnView='home';closeHelp();return;}
+      goHome();return;
+    }
     if(action==='settings'){settingsDialog();return;}
+    if(action==='score-icons-toggle'){
+      const enabled=!scoreIconsEnabled;
+      if(!storage.setItem(scoreIconsEnabledKey,String(enabled))){toast('Не удалось сохранить настройку. Проверьте память браузера.');return;}
+      scoreIconsEnabled=enabled;render();settingsDialog();focusTo(token(button));return;
+    }
+    if(action==='score-icons-config'){scoreIconRangesDialog(scoreIconRanges);return;}
+    if(action==='score-icons-back'){settingsDialog();focusTo('score-icons-config|||');return;}
+    if(action==='score-icons-pick'){scoreIconPickerDialog(scoreIconRangesFromDialog(),index);return;}
+    if(action==='score-icons-picker-back'){
+      const ranges=modalData.ranges,pickerIndex=modalData.index;
+      if(!Array.isArray(ranges)||!Number.isInteger(pickerIndex)||!ranges[pickerIndex])return;
+      const emoji=ranges[pickerIndex].emoji,selected=!emoji?'__none':S.EMOJI_PRESETS.includes(emoji)?emoji:'🤡';
+      scoreIconRangesDialog(ranges);focusTo(`score-icons-pick||${selected}|${pickerIndex}`);return;
+    }
+    if(action==='score-icons-choice'){
+      const ranges=modalData.ranges,pickerIndex=modalData.index;
+      if(!Array.isArray(ranges)||!Number.isInteger(pickerIndex)||!ranges[pickerIndex])return;
+      ranges[pickerIndex].emoji=value==='__none'?'':value;
+      scoreIconRangesDialog(ranges);focusTo(`score-icons-pick||${value}|${pickerIndex}`);return;
+    }
+    if(action==='score-icons-reset'){scoreIconRangesDialog(S.defaults());toast('Исходные диапазоны восстановлены в форме. Нажмите «Сохранить», чтобы применить.');return;}
+    if(action==='score-icons-add'){
+      let ranges;
+      try { ranges=S.normalize(scoreIconRangesFromDialog()); }
+      catch(error) { toast(error.message);return; }
+      const gap=S.nextRange(ranges);
+      if(!gap){toast('Диапазоны уже покрывают все очки от 0 до 180.');return;}
+      scoreIconRangesDialog([...ranges,{...gap,emoji:'🤡'}]);return;
+    }
+    if(action==='score-icons-remove'){
+      const ranges=scoreIconRangesFromDialog();
+      if(index<0||index>=ranges.length)return;
+      ranges.splice(index,1);scoreIconRangesDialog(ranges);return;
+    }
+    if(action==='score-icons-save'){
+      let ranges;
+      try { ranges=S.normalize(scoreIconRangesFromDialog()); }
+      catch(error) { toast(error.message);return; }
+      if(!storage.setItem(scoreIconRangesKey,JSON.stringify(ranges))){toast('Не удалось сохранить диапазоны. Проверьте память браузера.');return;}
+      scoreIconRanges=ranges;render();settingsDialog();focusTo('score-icons-config|||');toast('Настройки значков сохранены.');return;
+    }
     if(action==='legacy-version'){openModal('Предыдущая версия',`<p>Она будет открываться при следующих посещениях. Партии двух версий хранятся отдельно; несохранённый ввод будет потерян.</p><div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="confirm-legacy-version">Да, продолжить</button></div>`,'version-confirm');return;}
     if(action==='confirm-legacy-version'){
       if(!persist())return;
@@ -682,7 +906,8 @@
       checkoutMode=value;render();settingsDialog();focusTo(token(button));return;
     }
     if(action==='effects'){effects=!effects;storage.setItem('darts.effects',String(effects));settingsDialog();focusTo(token(button));return;}
-    if(action==='help'){openModal('Играйте с любого экрана',`<p>Стрелки пульта могут двигать указатель или выбирать кнопки.</p><div class="help-rows"><div class="help-row"><strong>Пульт / мышь</strong><span>Наведите указатель и нажмите OK или кнопку мыши</span></div><div class="help-row"><strong>Стрелки / Tab</strong><span>Выбирают кнопки, если браузер получает нажатия</span></div><div class="help-row"><strong>OK / Enter</strong><span>Нажатие; в секторах — попадание</span></div><div class="help-row"><strong>Назад / Esc</strong><span>Закрыть окно, очистить ввод или выйти из игры</span></div><div class="help-row"><strong>Цифры 0–9</strong><span>Ввод очков в X01</span></div><div class="help-row"><strong>Точка на нампаде</strong><span>Передать ход; в X01 — без введённых очков</span></div></div><div class="help-footer"><div class="help-actions"><button data-action="numpad-help">Схема нампада →</button><button class="primary" data-action="close">Понятно</button></div><nav class="help-links" aria-label="Ссылки проекта"><a href="https://github.com/maksymov/darts" target="_blank" rel="noopener">GitHub ↗</a><a href="https://vk.com/maksymov.vlad" target="_blank" rel="noopener" aria-label="Автор ВКонтакте">ВК ↗</a><a href="https://t.me/MaKcuMoB" target="_blank" rel="noopener">Telegram ↗</a></nav></div>`,'help');return;}
+    if(action==='help'){openHelp();return;}
+    if(action==='help-back'){closeHelp();return;}
     if(action==='numpad-help'){numpadHelp();return;}
     if(action==='about'){openModal('Дартс. Ваш домашний клуб.',`<p>Счёт для игр с друзьями, без регистрации. Текущая партия хранится только в этом браузере.</p><div class="menu-stack"><a href="https://github.com/maksymov/darts" target="_blank" rel="noopener">Код проекта на GitHub ↗</a><a href="https://vk.com/maksymov.vlad" target="_blank" rel="noopener">Автор ВКонтакте ↗</a><a href="https://t.me/MaKcuMoB" target="_blank" rel="noopener">Написать автору ↗</a><a href="https://yoomoney.ru/to/410011276146968" target="_blank" rel="noopener">Поддержать проект ↗</a></div>`,'about');return;}
     if(action==='mode'){draft.mode=value;draft.total=Number(button.dataset.total);render(token(button));return;}
@@ -779,9 +1004,15 @@
       const score=forward+(overlap?side*.15:side*2.5+1000);if(score<bestScore){best=el;bestScore=score;}});
     if(best){best.focus({preventScroll:true});best.scrollIntoView({block:'nearest',inline:'nearest'});}
   }
-  function back() {if(!$('modal').hidden)closeModal();else if(view==='game'){if(buffer){buffer='';if($('score-input'))$('score-input').value='';}else goHome();}}
+  function back() {if(!$('modal').hidden)closeModal();else if(view==='help')closeHelp();else if(view==='game'){if(buffer){buffer='';if($('score-input'))$('score-input').value='';}else goHome();}}
   window.addEventListener('popstate',event=>{
     if(leavingGameHistory){leavingGameHistory=false;return;}
+    if(leavingHelpHistory){leavingHelpHistory=false;closeHelp(true);return;}
+    if(view==='help'){
+      if(!$('modal').hidden){closeModal();pushHelpHistory();}
+      else closeHelp(true);
+      return;
+    }
     if(view==='game'&&gameHistoryEntry){
       gameHistoryEntry=false;
       if(!$('modal').hidden||buffer){
@@ -866,11 +1097,11 @@
       else if (controller && navigator.serviceWorker.controller && controller.scriptURL === navigator.serviceWorker.controller.scriptURL) showUpdate();
       controller = navigator.serviceWorker.controller;
     });
-    if(location.pathname.startsWith('/beta/')) {
+    if(location.pathname.startsWith('/app/')) {
       navigator.serviceWorker.register('../sw.js',{updateViaCache:'none'})
         .catch(error=>console.error('Не удалось подготовить предыдущую версию:',error));
     }
-    navigator.serviceWorker.register(location.pathname.startsWith('/beta/')?'./sw.js':'../sw.js',{updateViaCache:'none'})
+    navigator.serviceWorker.register(location.pathname.startsWith('/app/')?'./sw.js':'../sw.js',{updateViaCache:'none'})
       .then(reg => {
         registration = reg;
         const check = () => reg.update().catch(error=>console.error('Не удалось проверить обновление:',error));

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const G = require('../beta/static/game.js');
+const G = require('../app/static/game.js');
 function run() {
   let count=0;
   function check(name,fn){fn();count++;}

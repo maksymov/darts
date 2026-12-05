@@ -9,7 +9,7 @@
   "theme_color": "#212529",
   "description": "Счёт для вашей игры в дартс — на телефоне, планшете и телевизоре",
   "icons": [
-    {"src": "/beta/static/img/icon-192x192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "/beta/static/img/icon-512x512.png", "sizes": "512x512", "type": "image/png"}
+    {"src": "/app/static/img/icon-192x192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/app/static/img/icon-512x512.png", "sizes": "512x512", "type": "image/png"}
   ]
 }

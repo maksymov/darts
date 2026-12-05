@@ -1,9 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const G = require('../beta/static/game.js');
-
-const source = fs.readFileSync('beta/static/script.js', 'utf8');
+const G = require('../app/static/game.js');
+const source = fs.readFileSync('app/static/script.js', 'utf8');
 const initialization = source.slice(source.indexOf("  const savedPlayersKey ="), source.indexOf("  let view = 'home'"));
 
 function initialize(values, options = {}) {

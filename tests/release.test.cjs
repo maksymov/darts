@@ -6,11 +6,39 @@ async function run() {
   let count = 0;
   const check = async (name, fn) => { await fn(); count++; };
   const html = fs.readFileSync('index.html', 'utf8');
+  const appHtml = fs.readFileSync('app/index.html', 'utf8');
   const startup = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
 
+  await check('Score-icon logic loads before the interface from both entry points', () => {
+    for (const entry of [html,appHtml]) {
+      const scoreIconsScript = entry.indexOf('static/score-icons.js');
+      const appScript = entry.indexOf('static/script.js');
+      assert.ok(scoreIconsScript >= 0 && scoreIconsScript < appScript);
+    }
+    assert.match(fs.readFileSync('sw.js', 'utf8'), /'\/app\/static\/score-icons\.js'/);
+    assert.match(fs.readFileSync('app/sw.js', 'utf8'), /'\.\/static\/score-icons\.js'/);
+  });
+
+  await check('Emoji choices use a picker instead of freeform inputs or a dropdown', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    assert.match(appScript, /data-action="score-icons-pick"/);
+    assert.match(appScript, /score-icon-picker-grid/);
+    assert.doesNotMatch(appScript, /data-score-icon-preset|data-score-icon-emoji/);
+  });
+
+  await check('Full help covers both game modes, settings and controls', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const help = appScript.slice(appScript.indexOf('function helpHTML()'), appScript.indexOf('function pushHelpHistory()'));
+    assert.match(help, /class="help-page"/);
+    assert.doesNotMatch(help, /openModal\(/);
+    for (const topic of ['Начало партии','X01: 301','По секторам','Карточки, статистика','Настройки и комментатор','Управление','Сохранение и обновления','data-action="numpad-help"']) {
+      assert.ok(help.includes(topic), `Missing help topic: ${topic}`);
+    }
+  });
+
   await check('Both entry points honour the saved previous version', () => {
-    const betaStartup = fs.readFileSync('beta/index.html', 'utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1];
-    for (const [script, legacyUrl] of [[startup, 'legacy/'], [betaStartup, '../legacy/']]) {
+    const appStartup = fs.readFileSync('app/index.html', 'utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+    for (const [script, legacyUrl] of [[startup, 'legacy/'], [appStartup, '../legacy/']]) {
       for (const [preference, expected] of [['legacy', legacyUrl], ['current', null], [null, null]]) {
         let destination = null;
         vm.runInNewContext(script, {
@@ -76,15 +104,16 @@ async function run() {
     listener({...extras, waitUntil: value => { promise = value; }, respondWith: value => { promise = value; }});
     return promise;
   };
-  await check('An installed pre-release worker can be replaced without affecting beta caches', async () => {
+  await check('The main worker caches the current app and removes obsolete beta caches', async () => {
     const {listeners, calls} = workerFixture(['darts-cache-old', 'darts-beta-cache-old', 'other']);
     await dispatch(listeners.install);
     assert.equal(calls.skipped, 1);
     assert.ok(calls.added.includes('/'));
     assert.ok(calls.added.includes('/legacy/'));
-    assert.ok(calls.added.includes('/beta/static/script.js'));
+    assert.ok(calls.added.includes('/app/static/script.js'));
+    assert.ok(calls.added.includes('/app/static/score-icons.js'));
     await dispatch(listeners.activate);
-    assert.deepEqual(calls.deleted, ['darts-cache-old']);
+    assert.deepEqual(calls.deleted, ['darts-cache-old', 'darts-beta-cache-old']);
     assert.equal(calls.claimed, 1);
   });
   await check('Ordinary updates wait for confirmation', async () => {

@@ -1,10 +1,10 @@
-const CACHE_NAME = 'darts-release-cache-2026-12-04-v21';
+const CACHE_NAME = 'darts-release-cache-2026-12-04-v42';
 const urlsToCache = [
   '/', '/manifest.json', '/favicon.ico',
-  '/beta/static/game.js', '/beta/static/match-extras.js', '/beta/static/match-card.js',
-  '/beta/static/script.js', '/beta/static/style.css',
-  '/beta/static/img/icon-192x192.png', '/beta/static/img/icon-512x512.png',
-  '/beta/static/img/apple-touch-icon.png', '/beta/static/img/ishak2.png',
+  '/app/static/game.js', '/app/static/match-extras.js', '/app/static/match-card.js', '/app/static/score-icons.js',
+  '/app/static/script.js', '/app/static/style.css',
+  '/app/static/img/icon-192x192.png', '/app/static/img/icon-512x512.png',
+  '/app/static/img/apple-touch-icon.png', '/app/static/img/ishak2.png',
   '/legacy/', '/static/script.js', '/static/style.css', '/static/jquery-3.7.0.min.js',
   '/static/fontawesome/all.min.js', '/static/bootstrap/bootstrap.bundle.min.js',
   '/static/bootstrap/scss/bootstrap.css', '/static/manifest.json',
@@ -28,7 +28,7 @@ self.addEventListener('message', event => {
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
-    .filter(key => (key.startsWith('darts-cache-') || key.startsWith('darts-release-cache-')) && key !== CACHE_NAME)
+    .filter(key => (key.startsWith('darts-cache-') || key.startsWith('darts-release-cache-') || key.startsWith('darts-beta-cache-')) && key !== CACHE_NAME)
     .map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', event => {

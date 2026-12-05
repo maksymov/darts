@@ -1,6 +1,6 @@
-const CACHE_NAME = 'darts-beta-cache-2026-12-04-release-v103';
+const CACHE_NAME = 'darts-app-cache-2026-12-05-v4';
 const urlsToCache = [
-  './', './index.html', './static/game.js', './static/match-extras.js', './static/match-card.js', './static/script.js', './static/style.css',
+  './', './index.html', './static/game.js', './static/match-extras.js', './static/match-card.js', './static/score-icons.js', './static/script.js', './static/style.css',
   './static/manifest.json', './static/img/icon-192x192.png',
   './static/img/icon-512x512.png', './static/img/apple-touch-icon.png',
   './static/img/ishak2.png', './favicon.ico'
@@ -12,7 +12,7 @@ self.addEventListener('message', event => {
   if (event.data && event.data.type === 'skipWaiting') self.skipWaiting();
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('darts-beta-cache-') && key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => (key.startsWith('darts-app-cache-') || key.startsWith('darts-beta-cache-')) && key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
