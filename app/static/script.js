@@ -117,6 +117,8 @@
   }
   let view = 'home', buffer = '', historyExpanded = false, gameHistoryEntry = false, leavingGameHistory = false;
   let helpReturnView = 'home', helpReturnScroll = {x:0,y:0,main:0}, helpHistoryEntry = false, leavingHelpHistory = false;
+  let settingsReturnView = 'home', settingsReturnScroll = {x:0,y:0,main:0}, settingsHistoryEntry = false, leavingSettingsHistory = false;
+  let settingsPage = 'main', settingsDraftRanges = [], settingsPickerIndex = -1, settingsRangesScroll = 0, settingsHistoryDepth = 0, settingsHistoryPage = 'main', settingsPendingFocus = '';
   let theme = storage.getItem('theme') || 'dark';
   let checkoutMode = storage.getItem('darts.checkout') === 'any' ? 'any' : 'double';
   let effects = storage.getItem('darts.effects') !== 'false';
@@ -172,7 +174,7 @@
   function render(focus, scrollFocus) {
     const event=game?E.eventFor(game):null;
     if(view!=='game'||!commentator||!poorCommentEvents.has(event)||comment.event!==event)hideCommentatorToast();
-    $('main').innerHTML = view === 'home' ? homeHTML() : view === 'help' ? helpHTML() : gameHTML();
+    $('main').innerHTML = view === 'home' ? homeHTML() : view === 'help' ? helpHTML() : view === 'settings' ? settingsHTML() : gameHTML();
     applyTheme();
     fitPlayers();
     if (focus) focusTo(focus, scrollFocus);
@@ -490,8 +492,51 @@
   function numberDialog(title,value,type,data) {
     openModal(title,`<label class="field-label" for="dialog-number">${type==='custom'?'Стартовый счёт от 1 до 9999':'Очки за ход: от 0 до 180'}</label><label class="score-display"><input id="dialog-number" aria-label="${type==='custom'?'Стартовый счёт':'Исправленный результат'}" inputmode="none" maxlength="${type==='custom'?4:3}" value="${value}" readonly></label>${keypadHTML(true)}<div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="save-number">Сохранить</button></div>${type==='edit'?'<button class="undo-button" data-action="edit-bust">Отметить как перебор</button>':''}`,type,data);
   }
-  function settingsDialog() {
-    openModal('Ваше табло',`<div class="settings-group"><span class="field-label">Цветовая схема</span><div class="settings-choices">${[['dark','Тёмная'],['light','Светлая'],['auto','Системная']].map(([v,t])=>`<button data-action="theme" data-value="${v}" class="${theme===v?'selected':''}" aria-pressed="${theme===v}">${t}</button>`).join('')}</div></div><div class="settings-group"><span class="field-label">Маршрут закрытия на мишени</span><div class="settings-choices checkout-choices">${[['double','Удвоением'],['any','Любым попаданием']].map(([v,t])=>`<button data-action="checkout-mode" data-value="${v}" class="${checkoutMode===v?'selected':''}" aria-pressed="${checkoutMode===v}">${t}</button>`).join('')}</div></div><p class="settings-note">Настройка меняет подсказку маршрута. Точный ноль засчитывается как обычно.</p><div class="menu-stack"><button data-action="effects" aria-pressed="${effects}">Анимации и конфетти: ${effects?'вкл.':'выкл.'}</button><button data-action="commentator" aria-pressed="${commentator}">Ишак-комментатор: ${commentator?'вкл.':'выкл.'}</button><button data-action="score-icons-toggle" aria-pressed="${scoreIconsEnabled}">Значки диаграммы: ${scoreIconsEnabled?'вкл.':'выкл.'}</button><button data-action="score-icons-config">Настроить диапазоны и эмодзи →</button><button data-action="legacy-version">Перейти на предыдущую версию →</button></div>`,'settings');
+  function settingsHTML() {
+    if (settingsPage === 'ranges') {
+      return `<article class="settings-page" aria-labelledby="settings-title">
+        <div class="settings-page-heading"><div><div class="eyebrow">НАСТРОЙКИ</div><h1 id="settings-title">Значки диаграммы</h1></div><button class="quiet-button" data-action="score-icons-back">← Настройки</button></div>
+        <div class="settings-page-content">${scoreIconRangesHTML(settingsDraftRanges)}</div>
+      </article>`;
+    }
+    if (settingsPage === 'picker') {
+      const range = settingsDraftRanges[settingsPickerIndex];
+      if (!range) throw new Error('Не выбран диапазон значков.');
+      return `<article class="settings-page" aria-labelledby="settings-title">
+        <div class="settings-page-heading"><div><div class="eyebrow">ЗНАЧКИ ДИАГРАММЫ</div><h1 id="settings-title">Выберите эмодзи</h1></div><button class="quiet-button" data-action="score-icons-picker-back">← К диапазонам</button></div>
+        <div class="settings-page-content">${scoreIconPickerHTML(settingsDraftRanges,settingsPickerIndex)}</div>
+      </article>`;
+    }
+    return `<article class="settings-page" aria-labelledby="settings-title">
+      <div class="settings-page-heading"><div><div class="eyebrow">НАСТРОЙКИ</div><h1 id="settings-title">Ваше табло</h1></div><button class="quiet-button" data-action="settings-back">← Назад</button></div>
+      <div class="settings-page-content">
+        <div class="settings-group"><span class="field-label">Цветовая схема</span><div class="settings-choices">${[['dark','Тёмная'],['light','Светлая'],['auto','Системная']].map(([v,t])=>`<button data-action="theme" data-value="${v}" class="${theme===v?'selected':''}" aria-pressed="${theme===v}">${t}</button>`).join('')}</div></div>
+        <div class="settings-group"><span class="field-label">Маршрут закрытия на мишени</span><div class="settings-choices checkout-choices">${[['double','Удвоением'],['any','Любым попаданием']].map(([v,t])=>`<button data-action="checkout-mode" data-value="${v}" class="${checkoutMode===v?'selected':''}" aria-pressed="${checkoutMode===v}">${t}</button>`).join('')}</div></div>
+        <p class="settings-note">Настройка меняет подсказку маршрута. Точный ноль засчитывается как обычно.</p>
+        <div class="menu-stack"><button data-action="effects" aria-pressed="${effects}">Анимации и конфетти: ${effects?'вкл.':'выкл.'}</button><button data-action="commentator" aria-pressed="${commentator}">Ишак-комментатор: ${commentator?'вкл.':'выкл.'}</button><button data-action="score-icons-toggle" aria-pressed="${scoreIconsEnabled}">Значки диаграммы: ${scoreIconsEnabled?'вкл.':'выкл.'}</button><button data-action="score-icons-config">Настроить диапазоны и эмодзи →</button><button data-action="legacy-version">Перейти на предыдущую версию →</button></div>
+      </div>
+    </article>`;
+  }
+  function scoreIconRangesHTML(ranges) {
+    const rows = ranges.map((range,index) => {
+      const selectedEmoji = !range.emoji ? '__none' : S.EMOJI_PRESETS.includes(range.emoji) ? range.emoji : '🤡';
+      const icon = selectedEmoji==='__none' ? '＋' : selectedEmoji;
+      return `<div class="score-icon-range"><label>От<input type="number" min="0" max="180" step="1" aria-label="Начало диапазона ${index+1}" value="${esc(range.min)}" data-score-icon-min></label><label>До<input type="number" min="0" max="180" step="1" aria-label="Конец диапазона ${index+1}" value="${esc(range.max)}" data-score-icon-max></label><span class="score-icon-emoji-label">Эмодзи</span><button class="score-icon-pick" data-action="score-icons-pick" data-index="${index}" data-value="${esc(selectedEmoji)}" aria-label="Выбрать эмодзи для диапазона ${index+1}">${esc(icon)}</button><button data-action="score-icons-remove" data-index="${index}" aria-label="Удалить диапазон ${index+1}">×</button></div>`;
+    }).join('');
+    return `<p>Границы — целые числа от 0 до 180 без пересечений. Нажмите на значок, чтобы выбрать эмодзи.</p><div class="score-icon-range-list">${rows||'<p class="settings-note">Диапазонов пока нет. Добавьте нужные или сохраните пустой список, чтобы убрать все значки.</p>'}</div><div class="score-icon-range-toolbar"><button data-action="score-icons-add" ${ranges.length>=181?'disabled':''}>＋ Добавить диапазон</button><button data-action="score-icons-reset">Восстановить исходные</button><span>Сброс применится после сохранения.</span></div><div class="dialog-actions"><button data-action="score-icons-back">Отмена</button><button class="primary" data-action="score-icons-save">Сохранить</button></div>`;
+  }
+  function scoreIconPickerHTML(ranges,index) {
+    const emoji = ranges[index].emoji;
+    const selected = !emoji ? '__none' : S.EMOJI_PRESETS.includes(emoji) ? emoji : '🤡';
+    const choices = [{value:'__none',label:'Без эмодзи',icon:'∅'},...S.EMOJI_PRESETS.map(value=>({value,label:`Эмодзи ${value}`,icon:value}))];
+    const buttons = choices.map(choice => `<button data-action="score-icons-choice" data-index="${index}" data-value="${esc(choice.value)}" aria-label="${esc(choice.label)}" aria-pressed="${selected===choice.value}">${esc(choice.icon)}</button>`).join('');
+    return `<div class="score-icon-picker-grid">${buttons}</div><div class="dialog-actions"><button data-action="score-icons-picker-back">Назад</button></div>`;
+  }
+  function scoreIconPickFocus(ranges,index) {
+    const range=ranges[index];
+    if(!range)return 'score-icons-add|||';
+    const selected=!range.emoji?'__none':S.EMOJI_PRESETS.includes(range.emoji)?range.emoji:'🤡';
+    return `score-icons-pick||${selected}|${index}`;
   }
   function loadScoreIconRanges() {
     const raw = storage.getItem(scoreIconRangesKey);
@@ -502,23 +547,7 @@
       return S.defaults();
     }
   }
-  function scoreIconRangesDialog(ranges) {
-    const rows = ranges.map((range,index) => {
-      const selectedEmoji = !range.emoji ? '__none' : S.EMOJI_PRESETS.includes(range.emoji) ? range.emoji : '🤡';
-      const icon = selectedEmoji==='__none' ? '＋' : selectedEmoji;
-      return `<div class="score-icon-range"><label>От<input type="number" min="0" max="180" step="1" aria-label="Начало диапазона ${index+1}" value="${esc(range.min)}" data-score-icon-min></label><label>До<input type="number" min="0" max="180" step="1" aria-label="Конец диапазона ${index+1}" value="${esc(range.max)}" data-score-icon-max></label><span class="score-icon-emoji-label">Эмодзи</span><button class="score-icon-pick" data-action="score-icons-pick" data-index="${index}" data-value="${esc(selectedEmoji)}" aria-label="Выбрать эмодзи для диапазона ${index+1}">${esc(icon)}</button><button data-action="score-icons-remove" data-index="${index}" aria-label="Удалить диапазон ${index+1}">×</button></div>`;
-    }).join('');
-    openModal('Значки диаграммы',`<p>Границы — целые числа от 0 до 180 без пересечений. Нажмите на значок, чтобы выбрать эмодзи.</p><div class="score-icon-range-list">${rows||'<p class="settings-note">Диапазонов пока нет. Добавьте нужные или сохраните пустой список, чтобы убрать все значки.</p>'}</div><div class="score-icon-range-toolbar"><button data-action="score-icons-add" ${ranges.length>=181?'disabled':''}>＋ Добавить диапазон</button><button data-action="score-icons-reset">Восстановить исходные</button><span>Сброс применится после сохранения.</span></div><div class="dialog-actions"><button data-action="score-icons-back">Отмена</button><button class="primary" data-action="score-icons-save">Сохранить</button></div>`,'score-icons');
-  }
-  function scoreIconPickerDialog(ranges,index) {
-    const emoji = ranges[index].emoji;
-    const selected = !emoji ? '__none' : S.EMOJI_PRESETS.includes(emoji) ? emoji : '🤡';
-    const choices = [{value:'__none',label:'Без эмодзи',icon:'∅'},...S.EMOJI_PRESETS.map(value=>({value,label:`Эмодзи ${value}`,icon:value}))];
-    const buttons = choices.map(choice => `<button data-action="score-icons-choice" data-index="${index}" data-value="${esc(choice.value)}" aria-label="${esc(choice.label)}" aria-pressed="${selected===choice.value}">${esc(choice.icon)}</button>`).join('');
-    openModal('Выберите эмодзи',`<div class="score-icon-picker-grid">${buttons}</div><div class="dialog-actions"><button data-action="score-icons-picker-back">Назад</button></div>`,'score-icon-picker',{ranges,index});
-    focusTo(`score-icons-choice||${selected}|${index}`);
-  }
-  function scoreIconRangesFromDialog() {
+  function scoreIconRangesFromPage() {
     return Array.from(document.querySelectorAll('.score-icon-range')).map(row => {
       const readNumber = selector => {
         const value = row.querySelector(selector).value.trim();
@@ -633,6 +662,51 @@
       $('main').scrollTop=helpReturnScroll.main;
       window.scrollTo(helpReturnScroll.x,helpReturnScroll.y);
       document.querySelector('[data-action="help"]')?.focus({preventScroll:true});
+    });
+  }
+  function pushSettingsHistory(page=settingsPage,depth=settingsHistoryDepth+1) {
+    try {
+      window.history.pushState({dartsSettings:true,settingsPage:page,settingsDepth:depth},'');
+      settingsHistoryEntry=true;
+      settingsHistoryDepth=depth;
+      settingsHistoryPage=page;
+      return true;
+    } catch(error) {
+      console.warn('Не удалось добавить настройки в историю браузера.',error);
+      return false;
+    }
+  }
+  function backSettingsPage(focus) {
+    if(settingsHistoryEntry&&settingsHistoryPage===settingsPage&&settingsHistoryDepth>1){settingsPendingFocus=focus||'';window.history.back();return;}
+    settingsPage=settingsPage==='picker'?'ranges':'main';
+    if(settingsPage==='main'){settingsDraftRanges=[];settingsPickerIndex=-1;}
+    render(focus,false);
+    settingsPendingFocus='';
+    requestAnimationFrame(()=>window.scrollTo(0,settingsPage==='ranges'?settingsRangesScroll:0));
+  }
+  function openSettings() {
+    if(view==='settings')return;
+    settingsReturnView=view;
+    settingsReturnScroll={x:window.scrollX,y:window.scrollY,main:$('main').scrollTop};
+    settingsPage='main';
+    settingsDraftRanges=[];
+    settingsPickerIndex=-1;
+    settingsRangesScroll=0;
+    settingsHistoryDepth=0;
+    settingsHistoryPage='main';
+    pushSettingsHistory('main',1);
+    view='settings';render(`theme||${theme}|`,false);
+    requestAnimationFrame(()=>window.scrollTo(0,0));
+  }
+  function closeSettings(fromHistory=false) {
+    if(view!=='settings')return;
+    if(!fromHistory&&settingsHistoryEntry){leavingSettingsHistory=true;window.history.go(-settingsHistoryDepth);return;}
+    settingsHistoryEntry=false;settingsHistoryDepth=0;settingsHistoryPage='main';settingsPendingFocus='';leavingSettingsHistory=false;view=settingsReturnView;
+    render();
+    requestAnimationFrame(()=>{
+      $('main').scrollTop=settingsReturnScroll.main;
+      window.scrollTo(settingsReturnScroll.x,settingsReturnScroll.y);
+      document.querySelector('[data-action="settings"]')?.focus({preventScroll:true});
     });
   }
   function numpadHelp() {
@@ -847,49 +921,64 @@
     if(action==='home'){
       if(!$('modal').hidden)closeModal();
       if(view==='help'){helpReturnView='home';closeHelp();return;}
+      if(view==='settings'){settingsReturnView='home';closeSettings();return;}
       goHome();return;
     }
-    if(action==='settings'){settingsDialog();return;}
+    if(action==='settings'){openSettings();return;}
+    if(action==='settings-back'){closeSettings();return;}
     if(action==='score-icons-toggle'){
       const enabled=!scoreIconsEnabled;
       if(!storage.setItem(scoreIconsEnabledKey,String(enabled))){toast('Не удалось сохранить настройку. Проверьте память браузера.');return;}
-      scoreIconsEnabled=enabled;render();settingsDialog();focusTo(token(button));return;
+      scoreIconsEnabled=enabled;render(token(button));return;
     }
-    if(action==='score-icons-config'){scoreIconRangesDialog(scoreIconRanges);return;}
-    if(action==='score-icons-back'){settingsDialog();focusTo('score-icons-config|||');return;}
-    if(action==='score-icons-pick'){scoreIconPickerDialog(scoreIconRangesFromDialog(),index);return;}
+    if(action==='score-icons-config'){
+      settingsDraftRanges=scoreIconRanges.map(range=>({...range}));
+      if(settingsHistoryEntry)pushSettingsHistory('ranges');
+      settingsPage='ranges';settingsRangesScroll=0;render(scoreIconPickFocus(settingsDraftRanges,0),false);requestAnimationFrame(()=>window.scrollTo(0,0));return;
+    }
+    if(action==='score-icons-back'){settingsDraftRanges=[];settingsPickerIndex=-1;settingsPendingFocus='score-icons-config|||';backSettingsPage(settingsPendingFocus);return;}
+    if(action==='score-icons-pick'){
+      const ranges=scoreIconRangesFromPage();
+      if(index<0||index>=ranges.length)return;
+      settingsDraftRanges=ranges;settingsPickerIndex=index;settingsRangesScroll=window.scrollY;
+      if(settingsHistoryEntry)pushSettingsHistory('picker');
+      settingsPage='picker';render();
+      requestAnimationFrame(()=>window.scrollTo(0,0));
+      const emoji=ranges[index].emoji,selected=!emoji?'__none':S.EMOJI_PRESETS.includes(emoji)?emoji:'🤡';
+      focusTo(`score-icons-choice||${selected}|${index}`);return;
+    }
     if(action==='score-icons-picker-back'){
-      const ranges=modalData.ranges,pickerIndex=modalData.index;
-      if(!Array.isArray(ranges)||!Number.isInteger(pickerIndex)||!ranges[pickerIndex])return;
+      const ranges=settingsDraftRanges,pickerIndex=settingsPickerIndex;
+      if(!ranges[pickerIndex])return;
       const emoji=ranges[pickerIndex].emoji,selected=!emoji?'__none':S.EMOJI_PRESETS.includes(emoji)?emoji:'🤡';
-      scoreIconRangesDialog(ranges);focusTo(`score-icons-pick||${selected}|${pickerIndex}`);return;
+      settingsPendingFocus=`score-icons-pick||${selected}|${pickerIndex}`;backSettingsPage(settingsPendingFocus);return;
     }
     if(action==='score-icons-choice'){
-      const ranges=modalData.ranges,pickerIndex=modalData.index;
-      if(!Array.isArray(ranges)||!Number.isInteger(pickerIndex)||!ranges[pickerIndex])return;
+      const ranges=settingsDraftRanges,pickerIndex=settingsPickerIndex;
+      if(!ranges[pickerIndex])return;
       ranges[pickerIndex].emoji=value==='__none'?'':value;
-      scoreIconRangesDialog(ranges);focusTo(`score-icons-pick||${value}|${pickerIndex}`);return;
+      settingsPendingFocus=`score-icons-pick||${value}|${pickerIndex}`;backSettingsPage(settingsPendingFocus);return;
     }
-    if(action==='score-icons-reset'){scoreIconRangesDialog(S.defaults());toast('Исходные диапазоны восстановлены в форме. Нажмите «Сохранить», чтобы применить.');return;}
+    if(action==='score-icons-reset'){settingsDraftRanges=S.defaults();render(scoreIconPickFocus(settingsDraftRanges,0),false);toast('Исходные диапазоны восстановлены в форме. Нажмите «Сохранить», чтобы применить.');return;}
     if(action==='score-icons-add'){
       let ranges;
-      try { ranges=S.normalize(scoreIconRangesFromDialog()); }
+      try { ranges=S.normalize(scoreIconRangesFromPage()); }
       catch(error) { toast(error.message);return; }
       const gap=S.nextRange(ranges);
       if(!gap){toast('Диапазоны уже покрывают все очки от 0 до 180.');return;}
-      scoreIconRangesDialog([...ranges,{...gap,emoji:'🤡'}]);return;
+      settingsDraftRanges=[...ranges,{...gap,emoji:'🤡'}];render(scoreIconPickFocus(settingsDraftRanges,settingsDraftRanges.length-1),false);requestAnimationFrame(()=>window.scrollTo(0,document.documentElement.scrollHeight));return;
     }
     if(action==='score-icons-remove'){
-      const ranges=scoreIconRangesFromDialog();
+      const ranges=scoreIconRangesFromPage();
       if(index<0||index>=ranges.length)return;
-      ranges.splice(index,1);scoreIconRangesDialog(ranges);return;
+      ranges.splice(index,1);settingsDraftRanges=ranges;render(scoreIconPickFocus(ranges,Math.min(index,ranges.length-1)),false);return;
     }
     if(action==='score-icons-save'){
       let ranges;
-      try { ranges=S.normalize(scoreIconRangesFromDialog()); }
+      try { ranges=S.normalize(scoreIconRangesFromPage()); }
       catch(error) { toast(error.message);return; }
       if(!storage.setItem(scoreIconRangesKey,JSON.stringify(ranges))){toast('Не удалось сохранить диапазоны. Проверьте память браузера.');return;}
-      scoreIconRanges=ranges;render();settingsDialog();focusTo('score-icons-config|||');toast('Настройки значков сохранены.');return;
+      scoreIconRanges=ranges;settingsDraftRanges=[];settingsPickerIndex=-1;settingsPendingFocus='score-icons-config|||';backSettingsPage(settingsPendingFocus);toast('Настройки значков сохранены.');return;
     }
     if(action==='legacy-version'){openModal('Предыдущая версия',`<p>Она будет открываться при следующих посещениях. Партии двух версий хранятся отдельно; несохранённый ввод будет потерян.</p><div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="confirm-legacy-version">Да, продолжить</button></div>`,'version-confirm');return;}
     if(action==='confirm-legacy-version'){
@@ -900,14 +989,14 @@
     if(action==='match-card'){openMatchCard();return;}
     if(action==='download-card'){downloadCard();return;}
     if(action==='share-card'){shareCard();return;}
-    if(action==='commentator'){commentator=!commentator;storage.setItem('darts.commentator',String(commentator));if(!commentator)hideCommentatorToast();render();settingsDialog();focusTo(token(button));return;}
-    if(action==='theme'){theme=value;storage.setItem('theme',theme);applyTheme();settingsDialog();focusTo(token(button));return;}
+    if(action==='commentator'){commentator=!commentator;storage.setItem('darts.commentator',String(commentator));if(!commentator)hideCommentatorToast();render(token(button));return;}
+    if(action==='theme'){theme=value;storage.setItem('theme',theme);render(token(button));return;}
     if(action==='checkout-mode'){
       if(!['double','any'].includes(value))return;
       if(!storage.setItem('darts.checkout',value)){toast('Не удалось сохранить настройку. Проверьте память браузера.');return;}
-      checkoutMode=value;render();settingsDialog();focusTo(token(button));return;
+      checkoutMode=value;render(token(button));return;
     }
-    if(action==='effects'){effects=!effects;storage.setItem('darts.effects',String(effects));settingsDialog();focusTo(token(button));return;}
+    if(action==='effects'){effects=!effects;storage.setItem('darts.effects',String(effects));render(token(button));return;}
     if(action==='help'){openHelp();return;}
     if(action==='help-back'){closeHelp();return;}
     if(action==='numpad-help'){numpadHelp();return;}
@@ -1006,10 +1095,25 @@
       const score=forward+(overlap?side*.15:side*2.5+1000);if(score<bestScore){best=el;bestScore=score;}});
     if(best){best.focus({preventScroll:true});best.scrollIntoView({block:'nearest',inline:'nearest'});}
   }
-  function back() {if(!$('modal').hidden)closeModal();else if(view==='help')closeHelp();else if(view==='game'){if(buffer){buffer='';if($('score-input'))$('score-input').value='';}else goHome();}}
+  function back() {if(!$('modal').hidden)closeModal();else if(view==='help')closeHelp();else if(view==='settings'){if(settingsPage==='main')closeSettings();else backSettingsPage();}else if(view==='game'){if(buffer){buffer='';if($('score-input'))$('score-input').value='';}else goHome();}}
   window.addEventListener('popstate',event=>{
     if(leavingGameHistory){leavingGameHistory=false;return;}
     if(leavingHelpHistory){leavingHelpHistory=false;closeHelp(true);return;}
+    if(leavingSettingsHistory){leavingSettingsHistory=false;closeSettings(true);return;}
+    if(view==='settings'){
+      if(!$('modal').hidden){closeModal();pushSettingsHistory(settingsHistoryPage,settingsHistoryDepth);return;}
+      if(event.state&&event.state.dartsSettings){
+        settingsHistoryEntry=true;
+        settingsHistoryDepth=event.state.settingsDepth||1;
+        settingsHistoryPage=event.state.settingsPage||'main';
+        settingsPage=settingsHistoryPage;
+        if(settingsPage==='main'){settingsDraftRanges=[];settingsPickerIndex=-1;}
+        const focus=settingsPendingFocus;settingsPendingFocus='';
+        render(focus||undefined,false);
+        requestAnimationFrame(()=>window.scrollTo(0,settingsPage==='ranges'?settingsRangesScroll:0));
+      }else closeSettings(true);
+      return;
+    }
     if(view==='help'){
       if(!$('modal').hidden){closeModal();pushHelpHistory();}
       else closeHelp(true);

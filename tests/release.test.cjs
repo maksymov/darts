@@ -36,6 +36,20 @@ async function run() {
     }
   });
 
+  await check('Settings and their subpages use document scrolling instead of modal scroll areas', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const settings = appScript.slice(appScript.indexOf('function settingsHTML()'), appScript.indexOf('function loadScoreIconRanges()'));
+    const appStyle = fs.readFileSync('app/static/style.css', 'utf8');
+    assert.match(settings, /class="settings-page"/);
+    assert.match(settings, /function scoreIconRangesHTML/);
+    assert.match(settings, /function scoreIconPickerHTML/);
+    assert.doesNotMatch(settings, /openModal\(/);
+    assert.match(appScript, /view === 'settings' \? settingsHTML\(\)/);
+    for (const match of appStyle.matchAll(/\.settings-page[^{}]*\{([^}]*)\}/g)) {
+      assert.doesNotMatch(match[1], /\b(?:max-height|overflow)\s*:/);
+    }
+  });
+
   await check('Landscape phones keep checkout text, avatars and stats in compact cards', () => {
     const appStyle = fs.readFileSync('app/static/style.css', 'utf8');
     const start = appStyle.lastIndexOf('@media(max-width:900px) and (orientation:landscape){');
