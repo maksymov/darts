@@ -24,6 +24,15 @@ function run() {
   check('An unfinished game cannot produce a winner card',()=>{
     assert.equal(E.summarize(G.create('x01',501,players)),null);
   });
+  check('Skipped visits are not misses and finished results stay provisional until filled',()=>{
+    const g=G.create('x01',100,players);G.skipPlayer(g);
+    assert.equal(E.eventFor(g),null);assert.equal(E.analyze(g)[0].misses,0);
+    G.record(g,100);assert.equal(E.summarize(g).provisional,true);
+    G.edit(g,0,0,'score');assert.equal(E.summarize(g).provisional,false);
+    assert.equal(E.analyze(g)[0].misses,1);
+    const sectors=G.create('sectors',501,players);G.skipPlayer(sectors);G.edit(sectors,0,3,'visit');
+    assert.equal(E.analyze(sectors)[0].hits,3);
+  });
   check('Draw commentary and card include everyone finishing on zero',()=>{
     const g=G.create('x01',8,[...players,{name:'Вера'}]);G.record(g,8);g.finishingRound=true;G.record(g,8);G.record(g,0);
     const s=E.summarize(g);assert.deepEqual(s.winners.map(p=>p.name),['Аня','Борис']);

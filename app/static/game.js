@@ -65,9 +65,11 @@
       const p = rows.find(row => row.id === turn.playerId);
       if (!p) continue;
       if (game.mode === 'x01' || turn.kind !== 'hit') p.visits++;
+      if (turn.kind === 'skip') { p.last = 'Пропуск'; continue; }
       if (game.mode === 'sectors') {
         if (turn.kind === 'hit') p.progress = Math.min(SECTORS.length, p.progress + 1);
-        p.last = turn.kind === 'hit' ? 'Попадание' : 'Ход передан';
+        if (turn.kind === 'visit') p.progress = Math.min(SECTORS.length, p.progress + turn.score);
+        p.last = turn.kind === 'hit' ? 'Попадание' : turn.kind === 'visit' ? `Закрыто: ${turn.score}` : 'Ход передан';
       } else {
         const bust = turn.kind === 'bust' || turn.score > p.remaining;
         if (!bust) {
@@ -85,13 +87,14 @@
       const turn = game.turns[i], row = rows.find(p => p.id === turn.playerId);
       if (!row) continue;
       if (game.mode === 'sectors') {
-        if (turn.kind === 'hit') {
-          row.progress = Math.min(SECTORS.length, row.progress + 1);
+        if (turn.kind === 'hit' || turn.kind === 'visit') {
+          row.progress = Math.min(SECTORS.length, row.progress + (turn.kind === 'hit' ? 1 : turn.score));
           if (row.progress >= SECTORS.length) return { id:row.id, turnIndex:i, visits:row.visits };
-        } else row.visits++;
+        }
+        if (turn.kind !== 'hit') row.visits++;
       } else {
         row.visits++;
-        if (turn.kind !== 'bust' && turn.score <= row.remaining) row.remaining -= turn.score;
+        if (turn.kind !== 'bust' && turn.kind !== 'skip' && turn.score <= row.remaining) row.remaining -= turn.score;
         if (row.remaining === 0) return { id:row.id, turnIndex:i, visits:row.visits };
       }
     }
@@ -108,13 +111,14 @@
       const row = rows.get(turn.playerId);
       if (!row || row.round !== null) continue;
       if (game.mode === 'sectors') {
-        if (turn.kind === 'hit') {
-          row.progress = Math.min(SECTORS.length, row.progress + 1);
+        if (turn.kind === 'hit' || turn.kind === 'visit') {
+          row.progress = Math.min(SECTORS.length, row.progress + (turn.kind === 'hit' ? 1 : turn.score));
           if (row.progress >= SECTORS.length) row.round = row.visits + 1;
-        } else row.visits++;
+        }
+        if (turn.kind !== 'hit') row.visits++;
       } else {
         row.visits++;
-        if (turn.kind !== 'bust' && turn.score <= row.remaining) row.remaining -= turn.score;
+        if (turn.kind !== 'bust' && turn.kind !== 'skip' && turn.score <= row.remaining) row.remaining -= turn.score;
         if (row.remaining === 0) row.round = row.visits;
       }
     }
@@ -186,21 +190,12 @@
     }
   }
   function skipPlayer(game) {
-    if (game.mode !== 'x01') throw new Error('Переключение доступно только в X01.');
     const win = winner(game);
     if (win) {
       if (!game.finishingRound || !game.finishQueue.length) throw new Error('Сначала начните доигрывать игру.');
       if (game.activeId !== game.finishQueue[0]) throw new Error('Сейчас ходит другой игрок.');
-      if (game.finishQueue.length < 2) throw new Error('Остался только один игрок для доигрывания.');
-      game.finishQueue.push(game.finishQueue.shift());
-      game.activeId = game.finishQueue[0];
-    } else {
-      if (game.players.length < 2) throw new Error('В партии только один игрок.');
-      const index = game.players.findIndex(p => p.id === game.activeId);
-      if (index < 0) throw new Error('Выберите игрока.');
-      game.activeId = game.players[(index + 1) % game.players.length].id;
     }
-    return game;
+    return record(game, 0, 'skip');
   }
   function record(game, score, kind) {
     const currentWinner = winner(game);
@@ -243,6 +238,12 @@
   function edit(game, index, score, kind) {
     if (!game.turns[index]) throw new Error('Ход не найден.');
     if (!Number.isInteger(score) || score < 0 || score > 180) throw new Error('Введите целое число от 0 до 180.');
+    if (kind === 'visit') {
+      if (game.mode !== 'sectors' || !['skip','visit'].includes(game.turns[index].kind)) throw new Error('Это не пропущенный подход.');
+      const before = { ...game, turns:game.turns.slice(0,index) };
+      const progress = standings(before).find(row => row.id === game.turns[index].playerId).progress;
+      if (score > SECTORS.length - progress) throw new Error('Нельзя закрыть больше оставшихся целей.');
+    }
     game.turns[index] = { ...game.turns[index], score, kind: kind || 'score' };
     reconcileFinish(game);
     return game;
@@ -280,7 +281,8 @@
   function valid(game) {
     return game && game.version === 2 && ['x01', 'sectors'].includes(game.mode) && Number.isInteger(game.total) && game.total > 0 &&
       Array.isArray(game.players) && game.players.length > 0 && game.players.every(p => p && typeof p.id === 'string' && typeof p.name === 'string') &&
-      game.players.some(p => p.id === game.activeId) && Array.isArray(game.turns) && game.turns.every(t => t && Number.isFinite(t.score) && t.score >= 0 && game.players.some(p => p.id === t.playerId));
+      game.players.some(p => p.id === game.activeId) && Array.isArray(game.turns) && game.turns.every(t => t && Number.isFinite(t.score) && t.score >= 0 && game.players.some(p => p.id === t.playerId) &&
+        (t.kind !== 'skip' || t.score === 0) && (t.kind !== 'visit' || game.mode === 'sectors' && Number.isInteger(t.score) && t.score <= SECTORS.length));
   }
   return { SECTORS, AVATARS, checkoutRoute, create, standings, winner, winners, finishPositions, pendingFinish, finished, skipPlayer, record, undo, edit, reconcileFinish, migrate, valid };
 });

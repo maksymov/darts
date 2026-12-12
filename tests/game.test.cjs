@@ -54,12 +54,37 @@ function run() {
     g.finishingRound=true;G.record(g,8);G.undo(g);
     assert.deepEqual(G.pendingFinish(g),['p1','p2']);assert.equal(g.activeId,'p1');assert.equal(G.finished(g),false);
   });
-  check('Skipping in X01 changes only the active player and does not create a visit',()=>{
-    const g=G.create('x01',501,players);const rows=G.standings(g);
-    G.skipPlayer(g);assert.equal(g.activeId,'p1');assert.equal(g.turns.length,0);assert.deepEqual(G.standings(g),rows);
-    G.record(g,60);assert.equal(g.turns[0].playerId,'p1');G.undo(g);assert.equal(g.activeId,'p1');
-    assert.throws(()=>G.skipPlayer(G.create('x01',501,[players[0]])));
-    assert.throws(()=>G.skipPlayer(G.create('sectors',501,players)));
+  check('A skipped X01 visit is editable and does not count as a miss',()=>{
+    const g=G.create('x01',501,players);
+    G.skipPlayer(g);assert.equal(g.activeId,'p1');assert.equal(g.turns[0].kind,'skip');
+    assert.equal(G.standings(g)[0].remaining,501);assert.equal(G.standings(g)[0].best,null);
+    G.record(g,60);assert.equal(g.turns[1].playerId,'p1');
+    G.edit(g,0,100);assert.equal(G.standings(g)[0].remaining,401);assert.equal(g.activeId,'p0');
+    assert.ok(G.valid(JSON.parse(JSON.stringify(g))));
+    const solo=G.create('x01',501,[players[0]]);G.skipPlayer(solo);assert.equal(solo.activeId,'p0');assert.equal(solo.turns[0].kind,'skip');
+  });
+  check('Skipped sector visits can be filled with a number of hits',()=>{
+    const g=G.create('sectors',501,players);G.skipPlayer(g);
+    assert.equal(g.activeId,'p1');assert.equal(G.standings(g)[0].progress,0);
+    G.record(g,0,'hit');G.record(g,0,'miss');
+    assert.throws(()=>G.edit(g,0,23,'visit'));assert.equal(g.turns[0].kind,'skip');
+    G.edit(g,0,3,'visit');assert.equal(G.standings(g)[0].progress,3);
+    assert.equal(G.standings(g)[0].visits,1);assert.equal(g.activeId,'p0');
+    G.edit(g,0,0,'visit');assert.equal(G.standings(g)[0].progress,0);
+  });
+  check('Sector catch-up adds to hits already entered before the skipped visit',()=>{
+    const g=G.create('sectors',501,players);
+    G.record(g,0,'hit');G.skipPlayer(g);G.record(g,0,'miss');
+    G.edit(g,1,2,'visit');assert.equal(G.standings(g)[0].progress,3);
+    assert.throws(()=>G.edit(g,1,22,'visit'));
+    assert.equal(G.standings(g)[0].progress,3);
+    assert.ok(G.valid(JSON.parse(JSON.stringify(g))));
+  });
+  check('Filling an earlier skipped visit can change the winner and round',()=>{
+    const g=G.create('sectors',501,players);g.players[0].start=20;g.players[1].start=21;
+    G.skipPlayer(g);G.record(g,0,'hit');assert.equal(G.winner(g).id,'p1');
+    G.edit(g,0,2,'visit');assert.equal(G.winner(g).id,'p0');
+    assert.deepEqual(G.winners(g).map(p=>p.id),['p0','p1']);
   });
   check('Finishing queue rotation survives undo and persistence',()=>{
     const g=G.create('x01',8,[...players,{name:'Вера'},{name:'Глеб'}]);G.record(g,8);
@@ -69,7 +94,7 @@ function run() {
     G.record(saved,8);G.undo(saved);assert.deepEqual(G.pendingFinish(saved),['p2','p3','p1']);assert.equal(saved.activeId,'p2');
     G.record(saved,8);assert.deepEqual(G.pendingFinish(saved),['p3','p1']);
     G.record(saved,8);G.record(saved,8);
-    assert.equal(G.finished(saved),true);assert.deepEqual(G.winners(saved).map(p=>p.id),['p0','p1','p2','p3']);
+    assert.equal(G.finished(saved),true);assert.deepEqual(G.winners(saved).map(p=>p.id),['p0','p2','p3']);
   });
   check('Loading an old save with a winner reconstructs the finish queue',()=>{
     const g=G.create('x01',8,[...players,{name:'Вера'}]);G.record(g,8);

@@ -61,7 +61,7 @@
     text(ctx,mode,72,159,20,C.accent,500,700);
     text(ctx,dateText,650,159,20,C.muted,358);
     const draw=summary.winners.length>1;
-    text(ctx,draw?'НИЧЬЯ':'ПОБЕДИТЕЛЬ МАТЧА',72,249,21,C.accent,850,700);
+    text(ctx,summary.provisional?'ПРЕДВАРИТЕЛЬНЫЙ РЕЗУЛЬТАТ':draw?'НИЧЬЯ':'ПОБЕДИТЕЛЬ МАТЧА',72,249,21,C.accent,850,700);
     const winnerNames=summary.winners.map(p=>p.name).join(' · ');
     let winnerSize=90;
     while(winnerSize>44){font(ctx,winnerSize,700);if(ctx.measureText(winnerNames).width<=936)break;winnerSize-=2;}

@@ -853,3 +853,7 @@
   .settings-page .score-icon-picker-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
   .settings-page .score-icon-picker-grid button{min-height:34px;font-size:17px}
 }
+.remote-qr{display:block;width:min(280px,80vw);height:auto;margin:16px auto;background:#fff;padding:8px}
+.keypad button.skip-key{grid-column:1/-1;font-size:16px}
+.skip-key span{font-size:12px}
+@media(min-width:900px){.tv.game-active .game-sidebar .controller .score-controls>.keypad,.tv.game-active.score-entry-active .score-controls .keypad{grid-template-rows:repeat(5,minmax(0,1fr))}}

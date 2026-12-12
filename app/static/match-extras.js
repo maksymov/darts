@@ -26,8 +26,10 @@
     for (const turn of game.turns) {
       const row = rows.find(p => p.id === turn.playerId);
       if (!row) continue;
+      if (turn.kind === 'skip') continue;
       if (game.mode === 'sectors') {
         if (turn.kind === 'hit') row.hits++;
+        else if (turn.kind === 'visit') row.hits += turn.score;
       } else if (turn.kind === 'bust' || turn.score > remaining[row.id]) {
         row.busts++;
       } else {
@@ -53,6 +55,7 @@
     if (G.winners(game).length > 1) return 'draw';
     if (G.winner(game)) return 'win';
     const last = game.turns[game.turns.length - 1];
+    if (last.kind === 'skip') return null;
     const row = G.standings(game).find(p => p.id === last.playerId);
     if (game.mode === 'sectors') {
       if (last.kind !== 'hit') return last.kind === 'miss' ? 'miss' : null;
@@ -105,7 +108,7 @@
     else if (champion.misses >= 2) award = { title: 'Долгая пристрелка', reason: 'Нулевых ходов: ' + champion.misses + '. Финал — победный.', quote: 'Я же говорил: это была разведка.' };
     else if (champion.best >= 100) award = { title: 'Сотня в кармане', reason: 'Лучший ход победителя — ' + champion.best + ' очков.', quote: 'Скромность можно выключить. Есть за что.' };
     const sorted = rows.slice().sort((a, b) => (positions[a.id] || Infinity) - (positions[b.id] || Infinity));
-    return { mode: game.mode, total: game.total, createdAt: game.createdAt, winner: champion, winners, rows: sorted, positions, best, bestPlayers, award };
+    return { mode: game.mode, total: game.total, createdAt: game.createdAt, winner: champion, winners, rows: sorted, positions, best, bestPlayers, award, provisional:game.turns.some(t=>t.kind==='skip') };
   }
   return { analyze, eventFor, commentFor, summarize };
 });

@@ -1,4 +1,4 @@
-/* Darts UI. No network or account is required to play. */
+/* Darts UI. The optional phone remote requires a network connection. */
 (function () {
   'use strict';
   const G = window.DartsGame;
@@ -136,6 +136,158 @@
   let modalType = '', modalData = {}, returnFocus = '', toastTimer, commentatorToastTimer, commentatorToastCleanupTimer;
   const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
   const motionMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const remoteServer = storage.getItem('darts.remote.server') || 'https://darts-517517.ey.r.appspot.com';
+  let remoteSocket = null, remoteToken = '', remoteTimer, remotePublishTimer, remoteRevision = 0;
+  let remoteLastState = '', remoteError = '', remoteStopped = true, remotePeer = false, remoteQr = '';
+
+  function remoteState() {
+    const confirming = !$('modal').hidden && !!$('dialog-content').querySelector('[data-action="confirm-start"]');
+    const result = {
+      view, blocked: !$('modal').hidden && modalType !== 'remote' && !confirming,
+      confirmStart: confirming, hasGame: !!game,
+      draft: {mode:draft.mode,total:draft.total,players:draft.players.map(p=>({name:p.name,avatar:p.avatar}))},
+      available: savedPlayers.filter(p=>!draft.players.some(player=>player.profileId===p.id)).map(p=>({id:p.id,name:p.name,avatar:p.avatar})),
+      buffer
+    };
+    if (view === 'game' && game) {
+      const active = G.standings(game).find(p=>p.id===game.activeId), win = G.winner(game);
+      result.mode = game.mode;
+      result.active = active ? active.name : '';
+      result.canUndo = !!game.turns.length;
+      result.canContinue = !!win && !game.finishingRound && G.pendingFinish(game).length > 0;
+      result.history = historyData();
+      result.skipped = game.players.map(p=>({name:p.name,count:game.turns.filter(t=>t.playerId===p.id&&t.kind==='skip').length})).filter(p=>p.count);
+      result.finished = win && (!game.finishingRound || G.finished(game)) ? (G.finished(game)?'Все игроки завершили партию.':win.name+' завершил партию.') : '';
+      if (active && game.mode === 'x01') {
+        const throws = buffer.split('+').filter(Boolean).map(Number);
+        const remaining = active.remaining - throws.reduce((total,score)=>total+score,0);
+        const darts = Math.max(0,3-throws.length);
+        const route = remaining > 0 && darts ? G.checkoutRoute(remaining,darts,checkoutMode) : null;
+        result.remaining = remaining < 0 ? active.remaining : remaining;
+        result.hint = remaining === 0 ? 'Счёт закрыт' : remaining < 0 ? 'Перебор · остаток без изменений' :
+          !darts ? 'Передайте ход' : route ? route.map(checkoutTargetText).join(' → ') : `Нет маршрута за ${darts} ${plural(darts,'дротик','дротика','дротиков')}`;
+        result.finishMode = checkoutMode === 'double' ? 'Финиш удвоением' : 'Финиш любым попаданием';
+      } else if (active) result.target = G.SECTORS[active.progress] || '✓';
+    }
+    const serialized = JSON.stringify({result,game,draft});
+    if (serialized !== remoteLastState) { remoteLastState = serialized; remoteRevision++; }
+    result.revision = remoteRevision;
+    return result;
+  }
+  function remoteSend(value) {
+    if (remoteSocket && remoteSocket.readyState === WebSocket.OPEN) remoteSocket.send(JSON.stringify(value));
+  }
+  function publishRemote() {
+    if (!remoteStopped && remotePeer) remoteSend({type:'state',state:remoteState()});
+  }
+  function scheduleRemote() {
+    if (remoteStopped) return;
+    clearTimeout(remotePublishTimer);
+    remotePublishTimer = setTimeout(publishRemote,0);
+  }
+  function remoteStatus(text) {
+    const el = $('remote-status');
+    if (el) el.textContent = text;
+  }
+  function openRemote() {
+    if (remoteSocket && !remoteStopped) {
+      openModal('Телефон-пульт',`<p id="remote-status">${remotePeer?'Телефон подключён.':'Ожидаем телефон или переподключение…'}</p>${remoteQr?`<img class="remote-qr" src="data:image/svg+xml;base64,${remoteQr}" alt="QR-код подключения телефона">`:''}<div class="dialog-actions"><button data-action="close">Закрыть</button><button data-action="remote-disconnect">Отключить телефон</button></div>`,'remote');
+      return;
+    }
+    remoteStopped = false; remoteToken = ''; remoteQr = ''; remotePeer = false;
+    openModal('Телефон-пульт','<p id="remote-status">Подключаемся к серверу…</p><div class="dialog-actions"><button data-action="remote-disconnect">Отмена</button></div>','remote');
+    connectRemote();
+  }
+  function connectRemote() {
+    if (remoteStopped) return;
+    let url;
+    try { url = new URL('/ws',remoteServer); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'; }
+    catch (error) { console.error('Неверный адрес сервера пульта.',error);remoteStatus('Неверный адрес сервера пульта.');return; }
+    const socket = new WebSocket(url.href);
+    remoteSocket = socket;
+    socket.onopen = () => remoteSend(remoteToken ? {type:'join',role:'tv',token:remoteToken} : {type:'create',role:'tv'});
+    socket.onmessage = event => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'created') {
+        remoteToken = data.token; remoteQr = data.qr;
+        if (modalType === 'remote') {
+          $('dialog-content').innerHTML = `<p id="remote-status">Отсканируйте QR-код телефоном. Ссылка даёт доступ к управлению телевизором.</p><img class="remote-qr" src="data:image/svg+xml;base64,${remoteQr}" alt="QR-код подключения телефона"><div class="dialog-actions"><button data-action="close">Закрыть</button><button data-action="remote-disconnect">Отключить телефон</button></div>`;
+        }
+      } else if (data.type === 'expired') {
+        remoteStopped = true; remoteToken = ''; remotePeer = false;
+        remoteStatus('Подключение истекло. Закройте окно и создайте новый QR-код.');
+        toast('Подключение телефона истекло. Создайте новый QR-код.');
+        socket.close();
+      } else if (data.type === 'error') {
+        remoteStopped = true; remoteStatus(data.message);toast(data.message);socket.close();
+      } else if (data.type === 'joined' || data.type === 'peer') {
+        remotePeer = data.type === 'joined' ? data.peer : data.connected;
+        if (remotePeer) {
+          if (modalType === 'remote') closeModal();
+          toast('Телефон подключён.');publishRemote();
+        } else remoteStatus('Ожидаем телефон…');
+      } else if (data.type === 'sync') publishRemote();
+      else if (data.type === 'command') remoteCommand(data);
+    };
+    socket.onclose = () => {
+      if (socket !== remoteSocket || remoteStopped) return;
+      if (remotePeer) toast('Связь с телефоном потеряна. Переподключаемся…');
+      remotePeer = false; remoteStatus('Связь потеряна. Переподключаемся…');
+      remoteTimer = setTimeout(connectRemote,2000);
+    };
+    socket.onerror = () => remoteStatus('Не удалось связаться с сервером. Повторяем попытку…');
+  }
+  function remoteCommand(data) {
+    const current = remoteState();
+    remoteError = '';
+    if (data.revision !== current.revision) remoteError = 'Состояние изменилось на телевизоре. Повторите действие.';
+    else if (current.blocked) remoteError = 'Сначала закройте окно на телевизоре.';
+    else {
+      const action = data.action, value = data.value;
+      let dataset = null;
+      if (current.confirmStart && (action === 'confirm-start' || action === 'close')) dataset = {action};
+      else if (!current.confirmStart && view === 'home') {
+        if (action === 'mode' && ['x01:301','x01:501','sectors:501'].includes(value)) {
+          const parts = value.split(':'); dataset = {action,value:parts[0],total:parts[1]};
+        } else if (action === 'select-saved' && typeof value === 'string' && current.available.some(p=>p.id===value)) dataset = {action,player:value};
+        else if (action === 'remove-draft' && /^\d+$/.test(value) && Number(value)<draft.players.length && draft.players.length>1) dataset = {action,player:value};
+        else if (action === 'start' || (action === 'resume' && game)) dataset = {action};
+      } else if (!current.confirmStart && view === 'game' && game) {
+        if (action === 'home') dataset = {action};
+        else if (action === 'undo' && game.turns.length) dataset = {action};
+        else if (action === 'continue-round' && current.canContinue) dataset = {action};
+        else if (action === 'edit-score') {
+          const index = data.index, turn = Number.isInteger(index) && index >= 0 ? game.turns[index] : null;
+          const score = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
+          if (!Number.isInteger(index) || !turn) remoteError = 'Ход не найден.';
+          else {
+            try {
+              const kind = game.mode === 'x01' ? (value === 'bust' ? 'bust' : 'score') : ['skip','visit'].includes(turn.kind) ? 'visit' : value === 'hit' || value === 'miss' ? value : '';
+              const result = ['hit','miss','bust'].includes(kind) ? 0 : score;
+              if (!kind) throw new Error('Выберите результат хода.');
+              G.edit(game,index,result,kind);
+              const saved=persist();render();
+              if (saved) { toast('Результат изменён.');remoteError=''; }
+            } catch (error) { remoteError = error.message; }
+          }
+        }
+        else if (!current.finished && action === 'skip') {
+          if (buffer) remoteError = 'Сначала запишите или очистите введённые очки.';
+          else dataset = {action};
+        }
+        else if (!current.finished && game.mode === 'x01' && action === 'digit' && /^[0-9]$|^(plus|delete|clear)$/.test(value)) dataset = {action,value};
+        else if (!current.finished && game.mode === 'x01' && action === 'submit') dataset = {action};
+        else if (!current.finished && game.mode === 'sectors' && ['hit','sector-miss'].includes(action)) dataset = {action};
+      }
+      if (dataset) {
+        const turnsBefore=game&&game.turns.length;
+        handleAction({dataset});
+        if (action==='skip' && game.turns.length>turnsBefore && remoteError.startsWith('Пропуск сохранён в истории.')) remoteError='';
+      }
+      else if (!remoteError && action !== 'edit-score') remoteError = 'Это действие сейчас недоступно.';
+    }
+    remoteSend({type:'result',state:remoteState(),error:remoteError});
+  }
   function persist() {
     if (game && !storage.setItem('darts.v2', JSON.stringify(game))) {
       toast('Память браузера недоступна. Не закрывайте вкладку до конца партии.');
@@ -166,6 +318,7 @@
     }
   }
   function toast(message) {
+    remoteError = message;
     $('toast').textContent = message; $('toast').classList.add('visible');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').classList.remove('visible'); $('toast').textContent=''; }, 4200);
   }
@@ -175,10 +328,16 @@
     const event=game?E.eventFor(game):null;
     if(view!=='game'||!commentator||!poorCommentEvents.has(event)||comment.event!==event)hideCommentatorToast();
     $('main').innerHTML = view === 'home' ? homeHTML() : view === 'help' ? helpHTML() : view === 'settings' ? settingsHTML() : gameHTML();
+    if (view === 'game') {
+      const remoteButton = '<button class="icon-button" data-action="remote-connect" aria-label="Подключить телефон" title="Подключить телефон">📱</button>';
+      document.querySelector('.tv-game-tools').insertAdjacentHTML('beforeend',remoteButton);
+      document.querySelector('.match-tools').insertAdjacentHTML('beforeend',remoteButton);
+    }
     applyTheme();
     fitPlayers();
     if (focus) focusTo(focus, scrollFocus);
     requestAnimationFrame(fitPlayers);
+    scheduleRemote();
   }
   function fitPlayers() {
     const grid = document.querySelector('.players-grid');
@@ -353,7 +512,7 @@
         const scores = scoresByPlayer.get(turn.playerId);
         if (remaining === undefined || !scores) continue;
         const bust = turn.kind === 'bust' || turn.score > remaining;
-        scores.push(bust ? 0 : turn.score);
+        scores.push(turn.kind === 'skip' ? null : bust ? 0 : turn.score);
         if (!bust) remainingByPlayer.set(turn.playerId, remaining - turn.score);
       }
     }
@@ -366,23 +525,26 @@
       const gap = game.mode === 'x01' ? p.remaining - best : best - p.progress;
       const statusLabel = complete && place ? `${place}-е место` : gap ? (game.mode === 'x01' ? '+' : '') + gap + ' отстал' : leader ? 'Лидер' : 'На равных';
       const scores = scoresByPlayer.get(p.id) || [];
-      const average = scores.length ? (scores.reduce((total, score) => total + score, 0) / scores.length).toLocaleString('ru-RU', {maximumFractionDigits:1}) : '—';
+      const recordedScores = scores.filter(score=>score!==null);
+      const average = recordedScores.length ? (recordedScores.reduce((total, score) => total + score, 0) / recordedScores.length).toLocaleString('ru-RU', {maximumFractionDigits:1}) : '—';
       const chart = scores.length
-        ? `<div class="player-score-chart" role="img" aria-label="Очки за круг: ${scores.join(', ')}">${scores.map((score,index)=>`<span class="player-score-column" aria-hidden="true" title="Круг ${index+1}: ${score}" style="--bar-height:${Math.min(60,Math.max(2,score/180*60))}%"><span class="player-score-bar"></span><span class="player-score-icon">${circleIcon(score)}</span></span>`).join('')}</div>`
+        ? `<div class="player-score-chart" role="img" aria-label="Очки за круг: ${scores.map(score=>score===null?'пропуск':score).join(', ')}">${scores.map((score,index)=>score===null?`<span class="player-score-column" aria-hidden="true" title="Круг ${index+1}: пропуск">·</span>`:`<span class="player-score-column" aria-hidden="true" title="Круг ${index+1}: ${score}" style="--bar-height:${Math.min(60,Math.max(2,score/180*60))}%"><span class="player-score-bar"></span><span class="player-score-icon">${circleIcon(score)}</span></span>`).join('')}</div>`
         : '';
+      const skipped = game.turns.filter(t=>t.playerId===p.id&&t.kind==='skip').length;
       const bottom = game.mode==='x01'
         ? `<div class="player-bottom"><span>Посл.: <strong>${p.last===null?'—':esc(p.last)}</strong></span><span>Макс.: <strong>${p.best===null?'—':p.best}</strong></span><span title="Среднее количество очков за круг">Сред: <strong>${average}</strong></span></div>`
         : '';
-      return `<article class="player-card ${isActive?'active':''}" data-player-id="${esc(p.id)}" aria-label="${esc(p.name)}, ${game.mode==='x01'?'осталось '+remaining:'цель '+remaining}${isActive?', сейчас ходит':''}"><div class="player-top"><span class="avatar" aria-hidden="true">${p.avatar}</span><div class="player-title"><h2 class="${leader?'leader-name':''}"><button class="player-name-menu" data-action="player-menu" data-player="${p.id}" aria-label="Настройки игрока ${esc(p.name)}" aria-haspopup="dialog">${esc(p.name)} ${leader?'<span aria-label="лидер">♛</span>':''}</button></h2></div></div><div class="turn-label ${gap?'has-gap':''}">${statusLabel}</div><div class="remaining">${remaining}</div>${game.mode==='x01'?chart:''}${game.mode==='sectors'?`<div class="progress-bar" aria-label="Пройдено ${p.progress} из 22"><span style="width:${p.progress/22*100}%"></span></div>`:''}${bottom}</article>`;
+      return `<article class="player-card ${isActive?'active':''}" data-player-id="${esc(p.id)}" aria-label="${esc(p.name)}, ${game.mode==='x01'?'осталось '+remaining:'цель '+remaining}${isActive?', сейчас ходит':''}${skipped?', пропущено подходов: '+skipped:''}"><div class="player-top"><span class="avatar" aria-hidden="true">${p.avatar}</span><div class="player-title"><h2 class="${leader?'leader-name':''}"><button class="player-name-menu" data-action="player-menu" data-player="${p.id}" aria-label="Настройки игрока ${esc(p.name)}" aria-haspopup="dialog">${esc(p.name)} ${leader?'<span aria-label="лидер">♛</span>':''}</button></h2></div></div><div class="turn-label ${gap?'has-gap':''}">${statusLabel}${skipped?' · Пропущено: '+skipped:''}</div><div class="remaining">${remaining}</div>${game.mode==='x01'?chart:''}${game.mode==='sectors'?`<div class="progress-bar" aria-label="Пройдено ${p.progress} из 22"><span style="width:${p.progress/22*100}%"></span></div>`:''}${bottom}</article>`;
     }).join('');
     const controller = win && !finishingRound
       ? '<aside class="controller"><div class="eyebrow">ПОБЕДИТЕЛЬ ОПРЕДЕЛЁН</div><h2>Отличная партия.</h2><p class="mode-description">Остальные игроки могут продолжить до финиша.</p><button class="submit-score" data-action="home">Выбрать игру →</button></aside>'
       : game.mode === 'x01' ? controllerHTML(active) : sectorControllerHTML(active);
-    const winBanner = !win ? '' : `<div class="win-banner"><div><h2>${draw?`🤝 Ничья: ${esc(winnerNames)}`:`🏆 ${esc(win.name)} — победа!`}</h2><p>${complete?'Все игроки завершили партию. Места определены по кругам.':finishingRound?`Доигрываем до конца: ходит ${esc(active.name)}.`:'Остальные игроки могут продолжить до финиша.'}</p></div><div class="win-controls">${complete?`<button id="match-card-open" class="primary" data-action="match-card">Карточка матча ↗</button><button id="rematch" data-action="rematch">Ещё партию</button><button data-action="undo">Отменить ход</button>`:finishingRound?'':`<button class="primary" data-action="continue-round">Доиграть до конца · ${pendingFinish.length}</button>`}</div></div>`;
+    const hasSkips=game.turns.some(t=>t.kind==='skip');
+    const winBanner = !win ? '' : `<div class="win-banner"><div><h2>${draw?`🤝 Ничья: ${esc(winnerNames)}`:`🏆 ${esc(win.name)} — победа!`}</h2><p>${complete?'Все игроки завершили партию. Места определены по кругам.':finishingRound?`Доигрываем до конца: ходит ${esc(active.name)}.`:'Остальные игроки могут продолжить до финиша.'}${hasSkips?' Результат предварительный: заполните пропуски в истории.':''}</p></div><div class="win-controls">${complete?`<button id="match-card-open" class="primary" data-action="match-card">Карточка матча ↗</button><button id="rematch" data-action="rematch">Ещё партию</button><button data-action="undo">Отменить ход</button>`:finishingRound?'':`<button class="primary" data-action="continue-round">Доиграть до конца · ${pendingFinish.length}</button>`}</div></div>`;
     return `<div class="tv-game-toolbar"><h1>${esc(modeName(game))}</h1><div class="tv-game-tools"><button data-action="home" aria-label="Назад"><span aria-hidden="true">←</span><span class="tv-game-tool-label"> Назад</span></button><button data-action="restart" aria-label="Заново" title="Начать заново"><span aria-hidden="true">⟳</span><span class="tv-game-tool-label"> Заново</span></button><button data-action="shuffle-players" aria-label="Перемешать игроков" ${game.turns.length||win||rows.length<2?'disabled':''} title="${game.turns.length||win?'Перемешивание доступно только до первого хода':'Перемешать игроков'}"><svg class="toolbar-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4 9 9"/></svg><span class="tv-game-tool-label"> Перемешать</span></button><button class="primary" data-action="add-match-player" aria-label="Добавить игрока"><span aria-hidden="true">＋</span><span class="tv-game-tool-label"> Игрок</span></button></div></div><div class="match-top"><div><div class="eyebrow"><span class="live-dot"></span> ${complete?'ПАРТИЯ ЗАВЕРШЕНА':'ИГРА ИДЁТ'}</div><div class="match-meta"><h1>${esc(modeName(game))}</h1><span class="pill">${complete?'Финиш':'Круг '+round}</span></div></div><div class="match-tools"><button class="quiet-button" data-action="home">← <span class="new-game-label">Новая игра</span><span class="mobile-menu-label">Меню</span></button><button class="icon-button" data-action="match-menu" aria-label="Меню партии">⋯</button></div></div>${winBanner}<div class="game-layout ${rows.length>4?'many-players-layout':''}"><div class="scoreboard"><div class="players-grid ${rows.length>4?'many-players':''} ${gridClass}">${cards}</div></div><div class="game-sidebar">${controller}</div><section class="history ${rows.length>4?'many-players-history':''}"><div class="section-head"><h2>История партии</h2><span>Нажмите на ход, чтобы исправить</span></div>${historyHTML()}</section></div>`;
   }
   function plural(n,a,b,c) { return n%10===1&&n%100!==11?a:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?b:c; }
-  function keypadHTML(inDialog) { const clearKey=inDialog?'clear':'plus';return `<div class="keypad" aria-label="Цифровая панель">${['1','2','3','4','5','6','7','8','9',clearKey,'0','delete'].map(v=>`<button ${v==='5'?'id="'+(inDialog?'dialog-five':'key-five')+'"':''} data-action="digit" data-value="${v}" ${v==='clear'||v==='delete'?'class="small-key"':''} aria-label="${v==='clear'?'Очистить ввод':v==='plus'?'Добавить знак плюс':v==='delete'?'Удалить последнюю цифру':v}">${v==='clear'?'Сброс':v==='plus'?'+':v==='delete'?'⌫':v}</button>`).join('')}</div>`; }
+  function keypadHTML(inDialog) { const clearKey=inDialog?'clear':'plus';return `<div class="keypad" aria-label="Цифровая панель">${['1','2','3','4','5','6','7','8','9',clearKey,'0','delete'].map(v=>`<button ${v==='5'?'id="'+(inDialog?'dialog-five':'key-five')+'"':''} data-action="digit" data-value="${v}" ${v==='clear'||v==='delete'?'class="small-key"':''} aria-label="${v==='clear'?'Очистить ввод':v==='plus'?'Добавить знак плюс':v==='delete'?'Удалить последнюю цифру':v}">${v==='clear'?'Сброс':v==='plus'?'+':v==='delete'?'⌫':v}</button>`).join('')}${inDialog?'':'<button class="skip-key" data-action="skip" aria-label="Пропустить ход">. <span>Пропуск</span></button>'}</div>`; }
   function controllerHTML(active) {
     return `<aside class="controller"><div class="score-controls"><div id="checkout-helper" class="checkout-helper" aria-live="polite">${checkoutHelperContents(active)}</div><div class="controller-heading"><strong>Ход: ${esc(active.name)}</strong><span>3 дротика</span></div><label class="score-display"><span>Очки<br>за ход</span><input id="score-input" type="text" inputmode="none" pattern="[0-9+]*" maxlength="11" autocomplete="off" aria-label="Очки за ход, например 12+8+24" placeholder="—" value="${buffer}" readonly></label>${keypadHTML()}<button id="submit-score" class="primary submit-score" data-action="submit">Записать ход →</button><button class="undo-button" data-action="undo" ${!game.turns.length?'disabled':''}>↶ Отменить ход</button></div><div class="controller-foot">Цифры на клавиатуре тоже работают · Enter ↵</div></aside>`;
   }
@@ -428,7 +590,7 @@
     return `<svg viewBox="0 0 300 300" role="img" aria-label="Мишень. Маршрут: ${esc(labels)}"><circle cx="150" cy="150" r="137" fill="#212529" stroke="#495057"/>${segments}<circle cx="150" cy="150" r="16" fill="${bull25||'#495057'}" stroke="#212529"/><circle cx="150" cy="150" r="7" fill="${bull50||'#343a40'}" stroke="#212529"/></svg>`;
   }
   function sectorControllerHTML(active) {
-    return `<aside class="controller sector-controller"><div class="controller-heading"><strong>Ход: ${esc(active.name)}</strong><span>По секторам</span></div><div class="dartboard">${dartboardSVG(G.SECTORS[active.progress])}</div><div class="sector-side"><p class="sector-target">Ваша цель <strong>${G.SECTORS[active.progress]===50?'Яблочко · 50':G.SECTORS[active.progress]===25?'Внешний центр · 25':'Сектор '+G.SECTORS[active.progress]}</strong></p><div class="sector-buttons"><button id="sector-hit" class="primary" data-action="hit">✓ Попал! Следующий сектор</button><button data-action="sector-miss">Передать ход →</button></div><button class="undo-button" data-action="undo" ${!game.turns.length?'disabled':''}>↶ Отменить ход</button></div></aside>`;
+    return `<aside class="controller sector-controller"><div class="controller-heading"><strong>Ход: ${esc(active.name)}</strong><span>По секторам</span></div><div class="dartboard">${dartboardSVG(G.SECTORS[active.progress])}</div><div class="sector-side"><p class="sector-target">Ваша цель <strong>${G.SECTORS[active.progress]===50?'Яблочко · 50':G.SECTORS[active.progress]===25?'Внешний центр · 25':'Сектор '+G.SECTORS[active.progress]}</strong></p><div class="sector-buttons"><button id="sector-hit" class="primary" data-action="hit">✓ Попал! Следующий сектор</button><button data-action="sector-miss">Передать ход →</button><button class="skip-key" data-action="skip" aria-label="Пропустить ход">. <span>Пропуск</span></button></div><button class="undo-button" data-action="undo" ${!game.turns.length?'disabled':''}>↶ Отменить ход</button></div></aside>`;
   }
   function dartboardSVG(target) {
     const order=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
@@ -436,19 +598,33 @@
     const ring=(inner,outer,a,b)=>{const A=point(outer,a),B=point(outer,b),C=point(inner,b),D=point(inner,a);return `M${A} A${outer},${outer} 0 0 1 ${B} L${C} A${inner},${inner} 0 0 0 ${D} Z`;};
     return `<svg viewBox="0 0 300 300" role="img" aria-label="Мишень, подсвечена цель ${target}"><circle cx="150" cy="150" r="148" fill="#212529" stroke="#495057"/>${order.map((n,i)=>{const a=-99+i*18,b=a+18,selected=n===target,pos=point(134,a+9);return `<path d="${ring(16,119,a,b)}" fill="${selected?'#ffc107':i%2?'#e9ecef':'#343a40'}" stroke="#212529" stroke-width="1.2"/><path d="${ring(109,119,a,b)}" fill="${selected?'#ffc107':i%2?'#dc3545':'#198754'}"/><path d="${ring(66,75,a,b)}" fill="${selected?'#ffc107':i%2?'#dc3545':'#198754'}"/><text x="${pos[0]}" y="${pos[1]+5}" text-anchor="middle" fill="${selected?'#ffc107':'#f8f9fa'}" font-size="${selected?'19':'13'}">${n}</text>`;}).join('')}<circle cx="150" cy="150" r="16" fill="${target===25?'#ffc107':'#198754'}" stroke="#212529"/><circle cx="150" cy="150" r="7" fill="${target===50?'#ffc107':'#dc3545'}" stroke="#212529"/></svg>`;
   }
+  function historyData() {
+    const players = game.players.map(p=>({id:p.id,name:p.name}));
+    if (game.mode === 'sectors') return {mode:'sectors',players,rows:game.turns.map((t,index)=>({
+      index,player:players.find(p=>p.id===t.playerId).name,kind:t.kind,score:t.score,
+      label:t.kind==='skip'?'Пропуск':t.kind==='visit'?`Добросано: ${t.score}`:t.kind==='hit'?'✓ Попал':'Ход передан'
+    })).reverse()};
+    const visits={},remaining={};players.forEach(p=>{visits[p.id]=[];remaining[p.id]=game.total;});
+    game.turns.forEach((t,index)=>{
+      const bust=t.kind==='bust'||t.score>remaining[t.playerId];
+      if (!bust && t.kind!=='skip') remaining[t.playerId]-=t.score;
+      visits[t.playerId].push({index,kind:t.kind,score:t.score,label:t.kind==='skip'?'Пропуск':bust?'Перебор':String(t.score),bust});
+    });
+    const count=Math.max(0,...players.map(p=>visits[p.id].length)),rows=[];
+    for(let r=count-1;r>=0;r--) rows.push({round:r+1,cells:players.map(p=>visits[p.id][r]||null)});
+    return {mode:'x01',players,rows};
+  }
   function historyHTML() {
-    if (!game.turns.length) return '<div class="empty-history">Здесь появятся ваши ходы.<br>Первый бросок — за вами.</div>';
-    if(game.mode==='sectors') {
-      const entries=game.turns.map((t,i)=>({...t,index:i})).slice(historyExpanded?0:Math.max(0,game.turns.length-6)).reverse();
-      return `<div class="history-scroll"><table><thead><tr><th>№</th><th>Игрок</th><th>Событие</th></tr></thead><tbody>${entries.map(t=>`<tr><td>${t.index+1}</td><td>${esc(game.players.find(p=>p.id===t.playerId).name)}</td><td><button data-action="edit-turn" data-index="${t.index}" aria-label="Исправить событие ${t.index+1}">${t.kind==='hit'?'✓ Попал':'Ход передан'}</button></td></tr>`).join('')}</tbody></table></div>${game.turns.length>6?`<button class="history-more" data-action="history">${historyExpanded?'Свернуть историю':'Все события · '+game.turns.length}</button>`:''}`;
+    const history=historyData(),count=history.rows.length;
+    if (!count) return '<div class="empty-history">Здесь появятся ваши ходы.<br>Первый бросок — за вами.</div>';
+    const limit=game.mode==='sectors'?6:5,rows=historyExpanded?history.rows:history.rows.slice(0,limit);
+    let html;
+    if (game.mode==='sectors') {
+      html=`<div class="history-scroll"><table><thead><tr><th>№</th><th>Игрок</th><th>Событие</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${t.index+1}</td><td>${esc(t.player)}</td><td><button data-action="edit-turn" data-index="${t.index}" aria-label="Исправить событие ${t.index+1}">${esc(t.label)}</button></td></tr>`).join('')}</tbody></table></div>`;
+    } else {
+      html=`<div class="history-scroll"><table style="min-width:${Math.max(300,history.players.length*115+65)}px"><thead><tr><th>Круг</th>${history.players.map(p=>`<th scope="col" title="${esc(p.name)}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><td>${row.round}</td>${row.cells.map((t,i)=>t?`<td><button data-action="edit-turn" data-index="${t.index}" class="${t.bust?'bust':''}" aria-label="Исправить: ${esc(history.players[i].name)}, круг ${row.round}, ${esc(t.label)}">${esc(t.label)}</button></td>`:'<td>—</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
     }
-    const visits={},remaining={}; game.players.forEach(p=>{visits[p.id]=[];remaining[p.id]=game.total;});
-    game.turns.forEach((t,i)=>{if(visits[t.playerId]){const bust=game.mode==='x01'&&(t.kind==='bust'||t.score>remaining[t.playerId]);if(!bust)remaining[t.playerId]-=t.score;visits[t.playerId].push({...t,index:i,displayBust:bust});}});
-    const count=Math.max(...Object.values(visits).map(v=>v.length));
-    const start=historyExpanded?0:Math.max(0,count-5);
-    let html=`<div class="history-scroll"><table style="min-width:${Math.max(300,game.players.length*115+65)}px"><thead><tr><th>Круг</th>${game.players.map(p=>`<th scope="col" title="${esc(p.name)}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>`;
-    for(let r=count-1;r>=start;r--) html+=`<tr><td>${r+1}</td>${game.players.map(p=>{const t=visits[p.id][r];if(!t)return '<td>—</td>';const label=game.mode==='sectors'?(t.kind==='hit'?'✓ Попал':'Мимо'):t.displayBust?'Перебор':t.score;return `<td><button data-action="edit-turn" data-index="${t.index}" class="${t.displayBust?'bust':''}" aria-label="Исправить: ${esc(p.name)}, круг ${r+1}, ${label}">${label}</button></td>`;}).join('')}</tr>`;
-    return html+`</tbody></table></div>${count>5?`<button class="history-more" data-action="history">${historyExpanded?'Свернуть историю':'Все круги · '+count}</button>`:''}`;
+    return html+(count>limit?`<button class="history-more" data-action="history">${historyExpanded?'Свернуть историю':(game.mode==='sectors'?'Все события · ':'Все круги · ')+count}</button>`:'');
   }
   function openModal(title,html,type,data) {
     if(modalType==='card')releaseCard();
@@ -466,6 +642,7 @@
     document.querySelectorAll('body > header,body > main,body > footer').forEach(el=>el.inert=true);
     document.body.style.overflow='hidden';
     const first=controls($('dialog-content'))[0];if(first)first.focus();else focusTo('close|||');
+    scheduleRemote();
   }
   function closeModal() {
     if(modalType==='release-welcome' && !storage.setItem(welcomeKey,'seen')) welcomeStorageError=true;
@@ -474,6 +651,7 @@
     $('modal').hidden=true;modalType='';modalData={};$('main').removeAttribute('aria-hidden');
     document.querySelectorAll('[inert]').forEach(el=>el.inert=false);document.body.style.overflow='';focusTo(returnFocus);
     if(welcomeStorageError){toast('Не удалось сохранить настройки в памяти браузера.');welcomeStorageError=false;}
+    scheduleRemote();
   }
   function confirmAction(title,text,action) { openModal(title,`<p>${esc(text)}</p><div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="${action}">Да, продолжить</button></div>`,'confirm'); }
   function nameDialog(index,source,pendingPlayer) {
@@ -490,7 +668,8 @@
     });
   }
   function numberDialog(title,value,type,data) {
-    openModal(title,`<label class="field-label" for="dialog-number">${type==='custom'?'Стартовый счёт от 1 до 9999':'Очки за ход: от 0 до 180'}</label><label class="score-display"><input id="dialog-number" aria-label="${type==='custom'?'Стартовый счёт':'Исправленный результат'}" inputmode="none" maxlength="${type==='custom'?4:3}" value="${value}" readonly></label>${keypadHTML(true)}<div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="save-number">Сохранить</button></div>${type==='edit'?'<button class="undo-button" data-action="edit-bust">Отметить как перебор</button>':''}`,type,data);
+    const label=type==='custom'?'Стартовый счёт от 1 до 9999':type==='sector-visit'?'Сколько дополнительных целей закрыто за пропущенный подход?':'Очки за ход: от 0 до 180';
+    openModal(title,`<label class="field-label" for="dialog-number">${label}</label><label class="score-display"><input id="dialog-number" aria-label="${type==='custom'?'Стартовый счёт':'Исправленный результат'}" inputmode="none" maxlength="${type==='custom'?4:type==='sector-visit'?2:3}" value="${value}" readonly></label>${keypadHTML(true)}<div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="save-number">Сохранить</button></div>${type==='edit'?'<button class="undo-button" data-action="edit-bust">Отметить как перебор</button>':''}`,type,data);
   }
   function settingsHTML() {
     if (settingsPage === 'ranges') {
@@ -717,16 +896,16 @@
       [245,119,32,32,'1'],[281,119,32,32,'2'],[317,119,32,32,'3'],[353,119,32,70,'Enter'],
       [245,157,68,32,'0'],[317,157,32,32,'.']
     ].map(([x,y,w,h,label])=>`<g class="numpad-key ${/^\d$/.test(label)?'numpad-digit':label==='Enter'?'numpad-enter':label==='.'?'numpad-decimal':''}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5"/><text x="${x+w/2}" y="${y+h/2}" dominant-baseline="central" text-anchor="middle">${label}</text></g>`).join('');
-    const svg=(viewBox,details)=>`<svg viewBox="${viewBox}" role="img" aria-label="Схема физического нампада: цифры вводят очки в X01, Enter записывает ход в X01 или отмечает попадание в секторах, точка передаёт ход.">${keys}${details}</svg>`;
+    const svg=(viewBox,details)=>`<svg viewBox="${viewBox}" role="img" aria-label="Схема физического нампада: цифры вводят очки в X01, Enter записывает ход в X01 или отмечает попадание в секторах, точка пропускает ход.">${keys}${details}</svg>`;
     const annotations=`<g class="numpad-notes">
       <text x="4" y="46">Цифры 0–9</text><text x="4" y="67">X01: ввести очки</text>
       <path d="M170 58 H237 M230 52 L237 58 L230 64"/>
-      <text x="4" y="143">Точка / запятая</text><text x="4" y="164">Передать ход</text><text x="4" y="185">X01: без введённых очков</text>
+      <text x="4" y="143">Точка / запятая</text><text x="4" y="164">Пропустить ход</text><text x="4" y="185">X01: без введённых очков</text>
       <path d="M180 169 H207 V201 H333 V193 M327 198 L333 192 L339 198"/>
       <text x="420" y="117">Enter</text><text x="420" y="138">X01: записать ход</text><text x="420" y="159">Секторы: попадание</text>
       <path d="M415 150 H392 M398 144 L392 150 L398 156"/>
     </g>`;
-    openModal('Физический нампад',`<p>Подключите USB- или Bluetooth-нампад.</p><div class="numpad-help-wide">${svg('0 0 640 207',annotations)}</div><div class="numpad-help-narrow">${svg('240 0 150 195','')}<div><p><strong>← Цифры 0–9</strong><br>X01: ввести очки</p><p><strong>← Enter</strong><br>X01: записать ход<br>Секторы: попадание</p><p><strong>← Точка / запятая</strong><br>Передать ход; в X01 — без введённых очков</p></div></div><div class="help-actions"><button data-action="close">← Назад</button><button class="primary" data-action="close">Понятно</button></div>`,'help');
+    openModal('Физический нампад',`<p>Подключите USB- или Bluetooth-нампад.</p><div class="numpad-help-wide">${svg('0 0 640 207',annotations)}</div><div class="numpad-help-narrow">${svg('240 0 150 195','')}<div><p><strong>← Цифры 0–9</strong><br>X01: ввести очки</p><p><strong>← Enter</strong><br>X01: записать ход<br>Секторы: попадание</p><p><strong>← Точка / запятая</strong><br>Пропустить ход; в X01 — без введённых очков</p></div></div><div class="help-actions"><button data-action="close">← Назад</button><button class="primary" data-action="close">Понятно</button></div>`,'help');
   }
   function savedPlayersDialog() {
     openModal('Сохранённые игроки',`<p>Имена хранятся только в этом браузере. Выберите игрока для партии или измените его данные.</p><div class="saved-manage-list">${savedPlayers.map(p=>{
@@ -844,15 +1023,16 @@
     const input=$('modal').hidden?$('score-input'):$('dialog-number');if(!input)return;
     let next=input.value;if(value==='clear')next='';else if(value==='delete')next=next.slice(0,-1);else if(value==='plus'){if(input.id!=='score-input'||!/\d$/.test(next)||next.split('+').length>=3||next.length>=Number(input.maxLength))return;next+='+';}else if(next.length<Number(input.maxLength))next=(next==='0'?'':next)+value;
     input.value=next;if($('modal').hidden){buffer=next;updateCheckoutHelper();}
+    scheduleRemote();
   }
   function skipPlayer() {
     if(buffer){toast('Сначала запишите или очистите введённые очки.');return;}
     try { G.skipPlayer(game); } catch(error) { toast(error.message);return; }
-    persist();
+    const saved=persist();
     const name=game.players.find(p=>p.id===game.activeId).name;
-    render('key-five',false);
+    render(game.mode==='x01'?'key-five':'sector-hit',false);
     announce('Очередь передана. Сейчас ходит '+name+'.');
-    toast('Сейчас ходит '+name+'. Ход не записан.');
+    if(saved)toast('Пропуск сохранён в истории. Сейчас ходит '+name+'.');
   }
   function editReadOnlyInput(field, key) {
     const start=field.selectionStart,end=field.selectionEnd;
@@ -917,6 +1097,12 @@
   }
   function handleAction(button) {
     const action=button.dataset.action,value=button.dataset.value,player=button.dataset.player,index=Number(button.dataset.index);
+    if(action==='remote-connect'){openRemote();return;}
+    if(action==='remote-disconnect'){
+      remoteSend({type:'disconnect'});remoteStopped=true;remoteToken='';remotePeer=false;remoteQr='';
+      clearTimeout(remoteTimer);if(remoteSocket)remoteSocket.close();remoteSocket=null;
+      closeModal();toast('Телефон отключён.');return;
+    }
     if(action==='close'){closeModal();return;}
     if(action==='home'){
       if(!$('modal').hidden)closeModal();
@@ -1066,9 +1252,10 @@
     if(action==='undo'){if(!game.turns.length)return;G.undo(game);comment=idleComment('Пересчёт принят. Никто ничего не видел.');buffer='';persist();render(game.mode==='x01'?'key-five':'sector-hit');toast('Ход отменён. Очередь возвращена игроку.');return;}
     if(action==='continue-round'){const queue=G.pendingFinish(game);if(!queue.length)return;game.finishingRound=true;game.activeId=queue[0];buffer='';persist();render(game.mode==='x01'?'key-five':'sector-hit');announce(`Доигрываем до конца. Сейчас ходит ${game.players.find(p=>p.id===game.activeId).name}.`);return;}
     if(action==='history'){historyExpanded=!historyExpanded;render(token(button));return;}
-    if(action==='edit-turn'){const t=game.turns[index];if(game.mode==='x01')numberDialog('Исправить ход',t.score,'edit',{index});else openModal('Исправить ход','<p>Что произошло в этот момент?</p><div class="dialog-actions"><button data-action="edit-sector" data-value="miss">Передача хода</button><button class="primary" data-action="edit-sector" data-value="hit">Попадание</button></div>','edit',{index});return;}
+    if(action==='skip'){skipPlayer();return;}
+    if(action==='edit-turn'){const t=game.turns[index];if(game.mode==='x01')numberDialog('Исправить ход',t.kind==='skip'?'':t.score,'edit',{index});else if(['skip','visit'].includes(t.kind))numberDialog('Доиграть пропущенный подход',t.kind==='skip'?'':t.score,'sector-visit',{index});else openModal('Исправить ход','<p>Что произошло в этот момент?</p><div class="dialog-actions"><button data-action="edit-sector" data-value="miss">Передача хода</button><button class="primary" data-action="edit-sector" data-value="hit">Попадание</button></div>','edit',{index});return;}
     if(action==='edit-sector'||action==='edit-bust'){G.edit(game,modalData.index,0,action==='edit-bust'?'bust':value);persist();closeModal();render(returnFocus);return;}
-    if(action==='save-number'){const text=$('dialog-number').value,number=Number(text);if(!text||!/^\d+$/.test(text)||!Number.isInteger(number)){toast('Введите целое число.');return;}if(modalType==='custom'){if(number<1||number>9999){toast('Стартовый счёт: от 1 до 9999.');return;}draft.total=number;draft.mode='x01';}else{try{G.edit(game,modalData.index,number,'score');persist();}catch(e){toast(e.message);return;}}closeModal();render(returnFocus);return;}
+    if(action==='save-number'){const text=$('dialog-number').value,number=Number(text);if(!text||!/^\d+$/.test(text)||!Number.isInteger(number)){toast('Введите целое число.');return;}if(modalType==='custom'){if(number<1||number>9999){toast('Стартовый счёт: от 1 до 9999.');return;}draft.total=number;draft.mode='x01';}else{try{G.edit(game,modalData.index,number,modalType==='sector-visit'?'visit':'score');persist();}catch(e){toast(e.message);return;}}closeModal();render(returnFocus);return;}
     if(action==='match-menu'){openModal('Меню партии',`<div class="menu-stack">${G.winner(game)?'<button data-action="match-card">Карточка матча ↗</button>':''}<button data-action="add-match-player">＋ Добавить игрока</button><button data-action="restart">↶ Начать эту партию заново</button><button data-action="home">← Выбрать другую игру</button></div>`,'match-menu');return;}
     if(action==='add-match-player'){const index=game.players.length,p={id:'p'+Date.now().toString(36),name:'Игрок '+(index+1),avatar:G.AVATARS[index%G.AVATARS.length],start:0};nameDialog(p.id,'new-game',p);return;}
     if(action==='shuffle-players'){if(game.turns.length||G.winner(game)){toast('Перемешивание доступно только до первого хода.');return;}if(game.players.length>1){const original=game.players.map(p=>p.id);do{for(let i=game.players.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[game.players[i],game.players[j]]=[game.players[j],game.players[i]];}}while(game.players.every((p,i)=>p.id===original[i]));game.activeId=game.players[0].id;comment=idleComment('',game.players[0].name);persist();render(token(button));announce('Первым ходит '+game.players[0].name);}return;}
@@ -1133,7 +1320,7 @@
   document.addEventListener('keydown',event=>{
     if(event.altKey||event.ctrlKey||event.metaKey)return;
     const map={4:'BrowserBack',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',13:'Enter',27:'Escape',166:'BrowserBack',10009:'BrowserBack',461:'BrowserBack'};
-    const numberEntry=($('modal').hidden&&view==='game'&&game&&game.mode==='x01'&&!!$('score-input'))||['custom','edit'].includes(modalType);
+    const numberEntry=($('modal').hidden&&view==='game'&&game&&game.mode==='x01'&&!!$('score-input'))||['custom','edit','sector-visit'].includes(modalType);
     const numpadCodes={45:'0',35:'1',40:'2',34:'3',37:'4',12:'5',39:'6',36:'7',38:'8',33:'9'};
     let numpadDigit=null;
     if(numberEntry){
@@ -1153,8 +1340,8 @@
     if(key==='Tab'&&!$('modal').hidden){const list=controls($('modal')),i=list.indexOf(document.activeElement);if(event.shiftKey&&i<=0){event.preventDefault();list[list.length-1].focus();}else if(!event.shiftKey&&i===list.length-1){event.preventDefault();list[0].focus();}return;}
     if(key==='Escape'||key==='BrowserBack'||key==='GoBack'||key==='Back'){event.preventDefault();if(!event.repeat)back();return;}
     if(key==='Backspace'&&!input&&view==='game'&&$('modal').hidden&&!buffer){event.preventDefault();if(!event.repeat)back();return;}
-    if((decimal||key==='Enter') && event.target.id!=='update-reload' && $('modal').hidden && view==='game' && game && game.mode==='sectors' && !G.winner(game)){
-      event.preventDefault();if(!event.repeat)record(0,decimal?'miss':'hit');return;
+    if((decimal||key==='Enter') && event.target.id!=='update-reload' && $('modal').hidden && view==='game' && game && game.mode==='sectors' && (!G.winner(game)||game.finishingRound&&!G.finished(game))){
+      event.preventDefault();if(!event.repeat){if(decimal)skipPlayer();else record(0,'hit');}return;
     }
     if(decimal && event.target.id!=='update-reload' && $('modal').hidden && view==='game' && game && game.mode==='x01' && (!G.winner(game)||game.finishingRound&&!G.finished(game))){
       event.preventDefault();if(!event.repeat)skipPlayer();return;
@@ -1174,10 +1361,13 @@
       if(event.key!=='Enter'&&event.target.tagName==='BUTTON'){event.preventDefault();event.target.click();}return;
     }
     if(editing)return;
-    if(/^\d$/.test(key)&&(($('modal').hidden&&view==='game'&&$('score-input'))||['custom','edit'].includes(modalType))){event.preventDefault();digit(key);const target=$('modal').hidden?$('score-input'):$('dialog-number');if(target)target.focus();return;}
-    if(key==='Backspace'&&(($('modal').hidden&&view==='game')||['custom','edit'].includes(modalType))){event.preventDefault();digit('delete');}
+    if(/^\d$/.test(key)&&(($('modal').hidden&&view==='game'&&$('score-input'))||['custom','edit','sector-visit'].includes(modalType))){event.preventDefault();digit(key);const target=$('modal').hidden?$('score-input'):$('dialog-number');if(target)target.focus();return;}
+    if(key==='Backspace'&&(($('modal').hidden&&view==='game')||['custom','edit','sector-visit'].includes(modalType))){event.preventDefault();digit('delete');}
   });
   document.addEventListener('pointerdown',()=>document.documentElement.classList.remove('remote-navigation'));
+  document.addEventListener('keydown',scheduleRemote);
+  document.addEventListener('input',scheduleRemote);
+  window.addEventListener('popstate',scheduleRemote);
   // Preserve current state before the browser or the device goes into the background.
   document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();});
   applyTheme();render();if(game)persist();if(playerStorageError)toast('Не удалось загрузить или сохранить список игроков. Проверьте память браузера.');
