@@ -19,10 +19,17 @@
     console.error(error);
     return;
   }
-  let socket, state = null, pending = false, stopped = false, retry, editing = null, pendingEdit = false;
+  let socket, state = null, pending = false, stopped = false, retry, editing = null, pendingEdit = false, inputForm = null, pendingForm = null;
   const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function button(action, text, value, extra) {
     return `<button data-action="${action}"${value === undefined ? '' : ` data-value="${esc(value)}"`} ${extra || ''}>${esc(text)}</button>`;
+  }
+  function inputFormHTML(type) {
+    if (!inputForm || inputForm.type !== type || inputForm.view !== state.view) return '';
+    const fields = type === 'player'
+      ? `<label for="new-player-name">Имя игрока</label><input id="new-player-name" maxlength="24" autocomplete="off" value="${esc(inputForm.name)}" required><span>Аватар</span><div class="avatar-options" role="group" aria-label="Выберите аватар">${state.avatars.map(avatar=>button('choose-avatar',avatar,avatar,`type="button" class="${avatar===inputForm.avatar?'selected':''}" aria-label="Аватар ${esc(avatar)}" aria-pressed="${avatar===inputForm.avatar}"`)).join('')}</div>`
+      : `<label for="custom-total">Стартовый счёт от 1 до 9999</label><input id="custom-total" type="number" inputmode="numeric" min="1" max="9999" step="1" value="${esc(inputForm.total)}" required>`;
+    return `<form id="input-form" class="input-form stack">${fields}<div class="edit-actions"><button type="button" data-action="cancel-input">Отмена</button><button type="submit" class="primary">${type==='player'?'Добавить':'Выбрать'}</button></div></form>`;
   }
   function historyHTML() {
     const history=state.history;
@@ -48,23 +55,28 @@
       content.innerHTML = '<p>На телевизоре открыто окно. Закройте его, чтобы продолжить.</p>';
     } else if (state.view === 'home') {
       const d = state.draft;
+      const supportsSetup = Array.isArray(state.avatars);
       const modes = [['sectors',501,'◎','По секторам'],['x01',301,'301','Быстрая партия'],['x01',501,'501','Классика']];
       content.innerHTML = `<div class="stack setup"><h1>Новая игра</h1><h2><span class="step-number">01</span> Во что играем?</h2><div class="modes">${modes.map(([mode,total,symbol,label])=>{const selected=d.mode===mode&&(mode==='sectors'||d.total===total);return `<button class="mode-card ${selected?'selected':''}" data-action="mode" data-value="${mode}:${total}" aria-pressed="${selected}"><span class="mode-symbol">${symbol}</span><strong>${label}</strong></button>`;}).join('')}</div>
+        ${supportsSetup?button('open-total',`Свой стартовый счёт${d.mode==='x01'&&![301,501].includes(d.total)?': '+d.total:''}`)+inputFormHTML('total'):'<p>Для добавления игроков и своего счёта обновите приложение на телевизоре.</p>'}
         <h2><span class="step-number">02</span> Кто у мишени?</h2><section class="panel stack"><div class="roster-heading">В игре · ${d.players.length}</div><div class="list">${d.players.map((p,i)=>`<div class="row"><span class="player-name"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span>${esc(p.name)}</span></span>${button('remove-draft','×',i,`aria-label="Убрать ${esc(p.name)} из игры" ${d.players.length===1?'disabled':''}`)}</div>`).join('')}</div>
         ${state.available.length?`<h3>Добавить с телевизора</h3><div class="list">${state.available.map(p=>`<div class="row"><span class="player-name"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span>${esc(p.name)}</span></span>${button('select-saved','＋',p.id,`aria-label="Добавить ${esc(p.name)}"`)}</div>`).join('')}</div>`:''}
+        ${supportsSetup?button('open-player','＋ Новый игрок')+inputFormHTML('player'):''}
         ${button('start','Начать игру ↗',undefined,'class="primary"')}${state.hasGame?button('resume','Продолжить текущую партию'):''}</section></div>`;
     } else if (state.view === 'game') {
+      const visitActions = `<div class="visit-actions">${button('skip','. Пропуск',undefined,'class="quiet-button"')}${button('undo','Отменить ход',undefined,`class="quiet-button" ${state.canUndo?'':'disabled'}`)}</div>`;
       if (state.finished) {
         content.innerHTML = `<section class="panel stack"><h1>Партия завершена</h1><p>${esc(state.finished)}${(state.skipped||[]).length?' Результат предварительный до заполнения пропусков.':''}</p>${state.canContinue?button('continue-round','Доиграть до конца',undefined,'class="primary"'):''}${state.canUndo?button('undo','Отменить ход'):''}${button('home','К выбору игры')}</section>`;
       } else if (state.mode === 'x01') {
-        content.innerHTML = `<div class="panel stack controller"><div class="hint"><span>Ход · ${esc(state.active)}</span><span>Остаток · ${esc(state.remaining)}</span><strong>${esc(state.hint)}</strong><small>${esc(state.finishMode)}</small></div><div class="controller-heading"><strong>Ход: ${esc(state.active)}</strong><span>3 дротика</span></div><div class="score"><span>Очки<br>за ход</span><strong>${esc(state.buffer || '—')}</strong></div><div class="keypad">${['1','2','3','4','5','6','7','8','9','plus','0','delete'].map(v=>button('digit',v==='plus'?'+':v==='delete'?'⌫':v,v,v==='delete'?'aria-label="Удалить последнюю цифру"':'')).join('')}${button('skip','. Пропуск',undefined,'class="skip-key"')}</div>${button('digit','Очистить','clear','class="quiet-button"')}${button('submit','Записать ход →',undefined,'class="primary"')}${state.canUndo?button('undo','↶ Отменить ход',undefined,'class="quiet-button"'):''}${button('home','← К выбору игры',undefined,'class="quiet-button"')}</div>`;
+        content.innerHTML = `<div class="panel stack controller"><div class="hint"><span>Ход · ${esc(state.active)}</span><span>Остаток · ${esc(state.remaining)}</span><strong>${esc(state.hint)}</strong><small>${esc(state.finishMode)}</small></div><div class="controller-heading"><strong>Ход: ${esc(state.active)}</strong><span>3 дротика</span></div><div class="score"><span>Очки<br>за ход</span><strong>${esc(state.buffer || '—')}</strong></div><div class="keypad">${['1','2','3','4','5','6','7','8','9','plus','0','delete'].map(v=>button('digit',v==='plus'?'+':v==='delete'?'⌫':v,v,v==='delete'?'aria-label="Удалить последнюю цифру"':'')).join('')}</div>${button('submit','Записать ход →',undefined,'class="primary"')}${visitActions}${button('home','← К выбору игры',undefined,'class="quiet-button"')}</div>`;
       } else {
-        content.innerHTML = `<div class="panel stack controller"><div class="controller-heading"><strong>Ход: ${esc(state.active)}</strong><span>По секторам</span></div><div class="hint"><span>Ваша цель</span><strong>Цель: ${esc(state.target)}</strong></div>${button('hit','✓ Попал!',undefined,'class="primary"')}${button('sector-miss','Передать ход →')}${button('skip','. Пропуск',undefined,'class="skip-key"')}${state.canUndo?button('undo','↶ Отменить ход',undefined,'class="quiet-button"'):''}${button('home','← К выбору игры',undefined,'class="quiet-button"')}</div>`;
+        content.innerHTML = `<div class="panel stack controller"><div class="controller-heading"><strong>Ход: ${esc(state.active)}</strong><span>По секторам</span></div><div class="hint"><span>Ваша цель</span><strong>Цель: ${esc(state.target)}</strong></div>${button('hit','✓ Попал!',undefined,'class="primary"')}${button('sector-miss','Передать ход →')}${visitActions}${button('home','← К выбору игры',undefined,'class="quiet-button"')}</div>`;
       }
+      if (!state.finished && Array.isArray(state.avatars)) content.innerHTML += `<section class="panel stack player-entry">${button('open-player','＋ Добавить игрока')}${inputFormHTML('player')}</section>`;
       content.innerHTML += historyHTML();
     } else content.innerHTML = '<p>Вернитесь к игре или выбору партии на телевизоре.</p>';
     if (pending || !socket || socket.readyState !== WebSocket.OPEN) {
-      content.querySelectorAll('button').forEach(b=>b.disabled=true);
+      content.querySelectorAll('button,input,select').forEach(el=>el.disabled=true);
     }
   }
   function connect() {
@@ -86,15 +98,22 @@
         else { state = null; pending = false; render(); }
       }
       if (data.type === 'state' || data.type === 'result') {
-        if (data.type === 'result') { pending = false; message.textContent = data.error || ''; if (pendingEdit && !data.error) editing = null; pendingEdit = false; }
-        if (data.type === 'state' && editing && state && data.state.revision === state.revision) { state = data.state; return; }
+        if (data.type === 'result') {
+          pending = false; message.textContent = data.error || '';
+          if (pendingEdit && !data.error) editing = null;
+          if (pendingForm && (!data.error || (pendingForm.type === 'player' && data.state.view === pendingForm.view &&
+              (pendingForm.view === 'home' ? data.state.draft.players.length : data.state.history.players.length) > pendingForm.count))) inputForm = null;
+          pendingEdit = false; pendingForm = null;
+        }
+        if (data.type === 'state' && state && data.state.revision === state.revision) { state = data.state; return; }
         state = data.state;
+        if (inputForm && inputForm.view !== state.view) inputForm = null;
         render();
       }
     };
     socket.onclose = () => {
-      if (pending) message.textContent = 'Связь прервалась во время действия. После переподключения проверьте счёт.';
-      pending = false; state = null; render();
+      if (pending) message.textContent = 'Связь прервалась во время действия. После переподключения проверьте состояние игры и список игроков.';
+      pending = false; pendingForm = null; state = null; render();
       if (!stopped) { status.textContent = 'Связь потеряна. Переподключаемся…'; retry = setTimeout(connect, 2000); }
     };
     socket.onerror = () => { status.textContent = 'Ошибка связи с сервером.'; };
@@ -116,16 +135,35 @@
     }
     if (b.dataset.action === 'cancel-edit') { editing=null;render();return; }
     if (b.dataset.action === 'edit-bust') { if(editing&&editing.revision===state.revision)send('edit-score','bust',editing.index);return; }
+    if (b.dataset.action === 'open-player') {
+      inputForm={type:'player',view:state.view,name:'',avatar:state.avatars[0]};render();document.getElementById('new-player-name').focus();return;
+    }
+    if (b.dataset.action === 'open-total') {
+      inputForm={type:'total',view:state.view,total:String(state.draft.total)};render();document.getElementById('custom-total').focus();return;
+    }
+    if (b.dataset.action === 'cancel-input') { inputForm=null;render();return; }
+    if (b.dataset.action === 'choose-avatar') { inputForm.avatar=b.dataset.value;render();return; }
     if (b.dataset.action === 'home' && state.buffer && !confirm('Несохранённый ввод будет очищен. Вернуться к выбору игры?')) return;
     send(b.dataset.action,b.dataset.value);
   });
-  content.addEventListener('input',event=>{if(editing&&event.target.id==='edit-value')editing.value=event.target.value;});
+  content.addEventListener('input',event=>{
+    if(editing&&event.target.id==='edit-value')editing.value=event.target.value;
+    if(inputForm&&event.target.id==='new-player-name')inputForm.name=event.target.value;
+    if(inputForm&&event.target.id==='custom-total')inputForm.total=event.target.value;
+  });
   content.addEventListener('change',event=>{if(editing&&event.target.id==='edit-value')editing.value=event.target.value;});
   content.addEventListener('submit',event=>{
-    if(event.target.id!=='edit-form')return;
-    event.preventDefault();
-    if(!editing||pending||editing.revision!==state.revision)return;
-    send('edit-score',editing.value,editing.index);
+    if(event.target.id==='edit-form') {
+      event.preventDefault();
+      if(!editing||pending||editing.revision!==state.revision)return;
+      send('edit-score',editing.value,editing.index);
+    } else if(event.target.id==='input-form') {
+      event.preventDefault();
+      if(!inputForm||pending||!state||socket.readyState!==WebSocket.OPEN)return;
+      pendingForm={type:inputForm.type,view:state.view,count:state.view==='home'?state.draft.players.length:state.history.players.length};
+      if(inputForm.type==='player') send('add-player',{name:inputForm.name,avatar:inputForm.avatar});
+      else send('custom-total',inputForm.total);
+    }
   });
   if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) {
     stopped = true; status.textContent = 'Нет ссылки подключения. Отсканируйте QR-код на телевизоре.';

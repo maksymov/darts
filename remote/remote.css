@@ -68,8 +68,8 @@ p { color: var(--muted); line-height: 1.6; }
 .score strong { overflow-wrap: anywhere; text-align: right; font-size: 34px; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
 .keypad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .keypad button { min-height: 54px; padding: 7px; background: var(--raised); font-size: 23px; }
-.keypad button.skip-key { grid-column: 1 / -1; font-size: 16px; }
-.history { margin-top: 16px; }
+.visit-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.history, .player-entry { margin-top: 16px; }
 .history h2 { margin: 0; }
 .history-scroll { overflow-x: auto; }
 .history table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -77,9 +77,12 @@ p { color: var(--muted); line-height: 1.6; }
 .history th { color: var(--muted); font-weight: 400; }
 .history td button { min-height: 42px; padding: 7px; white-space: nowrap; }
 .skip-count { color: var(--amber); font-size: 13px; }
-.edit-form { padding: 12px; border: 1px solid var(--accent); border-radius: 12px; }
-.edit-form label { color: var(--muted); font-size: 13px; }
-.edit-form input, .edit-form select { width: 100%; min-height: 48px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--bg); font: inherit; }
+.edit-form, .input-form { padding: 12px; border: 1px solid var(--accent); border-radius: 12px; }
+.edit-form label, .input-form label, .input-form > span { color: var(--muted); font-size: 13px; }
+.edit-form input, .edit-form select, .input-form input { width: 100%; min-height: 48px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--bg); font: inherit; }
+.avatar-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.avatar-options button { padding: 8px; font-size: 22px; }
+.avatar-options button.selected { border-color: var(--accent); background: var(--raised); }
 .edit-actions { display: flex; gap: 8px; }
 .edit-actions button { flex: 1; }
 @media (max-width: 360px) {

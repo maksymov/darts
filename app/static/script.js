@@ -145,6 +145,7 @@
     const result = {
       view, blocked: !$('modal').hidden && modalType !== 'remote' && !confirming,
       confirmStart: confirming, hasGame: !!game,
+      avatars: G.AVATARS,
       draft: {mode:draft.mode,total:draft.total,players:draft.players.map(p=>({name:p.name,avatar:p.avatar}))},
       available: savedPlayers.filter(p=>!draft.players.some(player=>player.profileId===p.id)).map(p=>({id:p.id,name:p.name,avatar:p.avatar})),
       buffer
@@ -244,16 +245,24 @@
     else if (current.blocked) remoteError = 'Сначала закройте окно на телевизоре.';
     else {
       const action = data.action, value = data.value;
-      let dataset = null;
+      let dataset = null, handled = false;
       if (current.confirmStart && (action === 'confirm-start' || action === 'close')) dataset = {action};
       else if (!current.confirmStart && view === 'home') {
         if (action === 'mode' && ['x01:301','x01:501','sectors:501'].includes(value)) {
           const parts = value.split(':'); dataset = {action,value:parts[0],total:parts[1]};
+        } else if (action === 'custom-total') {
+          handled = true;
+          if (typeof value !== 'string' || !/^\d{1,4}$/.test(value) || Number(value) < 1 || Number(value) > 9999) remoteError = 'Стартовый счёт: от 1 до 9999.';
+          else { draft.mode = 'x01'; draft.total = Number(value); render(); }
+        } else if (action === 'add-player') {
+          handled = true;
+          addRemotePlayer(value, false);
         } else if (action === 'select-saved' && typeof value === 'string' && current.available.some(p=>p.id===value)) dataset = {action,player:value};
         else if (action === 'remove-draft' && /^\d+$/.test(value) && Number(value)<draft.players.length && draft.players.length>1) dataset = {action,player:value};
         else if (action === 'start' || (action === 'resume' && game)) dataset = {action};
       } else if (!current.confirmStart && view === 'game' && game) {
         if (action === 'home') dataset = {action};
+        else if (action === 'add-player' && !current.finished) { handled = true; addRemotePlayer(value, true); }
         else if (action === 'undo' && game.turns.length) dataset = {action};
         else if (action === 'continue-round' && current.canContinue) dataset = {action};
         else if (action === 'edit-score') {
@@ -284,7 +293,7 @@
         handleAction({dataset});
         if (action==='skip' && game.turns.length>turnsBefore && remoteError.startsWith('Пропуск сохранён в истории.')) remoteError='';
       }
-      else if (!remoteError && action !== 'edit-score') remoteError = 'Это действие сейчас недоступно.';
+      else if (!remoteError && !handled && action !== 'edit-score') remoteError = 'Это действие сейчас недоступно.';
     }
     remoteSend({type:'result',state:remoteState(),error:remoteError});
   }
@@ -926,6 +935,25 @@
       draft.players.filter(player=>player.profileId===saved.id).forEach(player=>{player.name=saved.name;player.avatar=saved.avatar;});
       savePlayers();
     }
+  }
+  function addRemotePlayer(value, inGame) {
+    if (!value || typeof value !== 'object' || typeof value.name !== 'string' ||
+        !value.name.trim() || value.name.trim().length > 24 || !G.AVATARS.includes(value.avatar)) {
+      remoteError = 'Введите имя до 24 символов и выберите аватар.';
+      return;
+    }
+    const player = {name:value.name.trim(), avatar:value.avatar};
+    const previousPlayers = savedPlayers.slice();
+    rememberPlayer(player);
+    if (remoteError) { savedPlayers = previousPlayers; return; }
+    if (inGame) {
+      let id;
+      do { id = 'p' + Date.now().toString(36) + '-' + playerIdSequence++; } while (game.players.some(p=>p.id===id));
+      Object.assign(player, {id, start:0});
+      game.players.push(player);
+      if (!persist()) remoteError = 'Игрок добавлен в партию, но сохранить её не удалось. Не закрывайте вкладку.';
+    } else draft.players.push(player);
+    render();
   }
   function idleComment(text, player) {
     return {event:'idle',mood:'friendly',label:'У МИШЕНИ',player:player||'',text:text||(player?`${player}, мишень уже в курсе твоих планов. Я пока присматриваюсь.`:'Вы бросайте. Я посмотрю с умным видом.')};
