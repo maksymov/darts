@@ -169,6 +169,18 @@ async function run() {
     assert.deepEqual([...survivalSvg.matchAll(/<circle cx="150" cy="150" r="(?:16|7)" fill="([^"]+)"/g)].map(([, fill]) => fill), ['#495057','#6c757d']);
   });
 
+  await check('Survival renders its keypad and submit button in the mobile score controls', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const controller = appScript.match(/function survivalControllerHTML\(active, standings\) \{[\s\S]*?\n  \}/);
+    assert.ok(controller);
+    const render = vm.runInNewContext(`(${controller[0]})`, {
+      game:{turns:[],throwsPerTurn:3}, buffer:'', hitMultiplier:1,
+      esc:String, plural:()=>'', dartboardSVG:()=>'<svg></svg>', keypadHTML:()=>'<div class="keypad"></div>'
+    });
+    const output = render({id:'p0',name:'Игрок',sector:7,remaining:10,pointsOut:0},[{sector:7,remaining:10}]);
+    assert.match(output, /class="controller survival-controller"[\s\S]*class="score-controls"[\s\S]*class="keypad"[\s\S]*id="submit-score"/);
+  });
+
   await check('Survival accepts bull hits from the board and phone remote', () => {
     const appScript = fs.readFileSync('app/static/script.js', 'utf8');
     const remoteScript = fs.readFileSync('remote/remote.js', 'utf8');
