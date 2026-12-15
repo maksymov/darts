@@ -623,7 +623,7 @@
     const playerSectors=rows.filter(player=>player.remaining>0).map(player=>player.sector);
     const left=[20,5,12,9,14,11,8,16,7,19],right=[1,18,4,13,6,10,15,2,17,3];
     const maxSide=Math.max(left.filter(sector=>rows.some(p=>p.sector===sector)).length,right.filter(sector=>rows.some(p=>p.sector===sector)).length);
-    const size=Math.min(.22,1/Math.max(1,maxSide));
+    const size=Math.min(.27,1/Math.max(1,maxSide));
     const scale=maxSide<=2?1.6:maxSide<=4?1.35:maxSide<=6?1.15:1;
     const side=sectors=>{
       const players=sectors.map((sector,index)=>({player:rows.find(p=>p.sector===sector),index})).filter(item=>item.player);
@@ -635,7 +635,7 @@
       }
       return `<div class="survival-board-side">${players.map(({player:p},index)=>`<button class="survival-player ${p.id===game.activeId&&!G.finished(game)?'active':''} ${p.remaining===0?'eliminated':''}" style="--player-top:${(centers[index]-size/2)*100}%;--player-height:${size*100}%" data-action="player-menu" data-player="${esc(p.id)}" data-player-id="${esc(p.id)}" aria-label="${esc(p.name)}, сектор ${p.sector}, жизней ${p.remaining}, выбито игроков ${p.eliminated}, снято жизней ${p.pointsOut}. Настройки игрока"><span class="survival-sector">${p.sector}</span><span class="survival-avatar" aria-hidden="true">${esc(p.avatar)}</span><span class="survival-player-info"><strong title="${esc(p.name)}">${esc(p.name)}</strong><small>Выбил ${p.eliminated} · снял ${p.pointsOut}</small></span><span class="survival-lives" title="Осталось жизней"><span aria-hidden="true">♥ </span>${p.remaining}</span></button>`).join('')}</div>`;
     };
-    return `<section class="survival-board ${maxSide<=4?'expanded':''}" style="--survival-name-size:clamp(12px,${1.15*scale}vw,${16*scale}px);--survival-lives-size:clamp(16px,${1.8*scale}vw,${25*scale}px);--survival-avatar-size:clamp(15px,${1.5*scale}vw,${22*scale}px)" aria-label="Игроки и их сектора">${side(left)}<div class="survival-board-dartboard">${dartboardSVG(active?.sector,playerSectors)}</div>${side(right)}</section>`;
+    return `<section class="survival-board ${maxSide<=4?'expanded':''}" style="--survival-name-size:clamp(12px,${1.15*scale}vw,${16*scale}px);--survival-lives-size:clamp(18px,${2.05*scale}vw,${29*scale}px);--survival-avatar-size:clamp(15px,${1.5*scale}vw,${22*scale}px)" aria-label="Игроки и их сектора">${side(left)}<div class="survival-board-dartboard">${dartboardSVG(active?.sector,playerSectors)}</div>${side(right)}</section>`;
   }
   function survivalRecentHTML() {
     const start=Math.max(0,game.turns.length-5);

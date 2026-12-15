@@ -935,14 +935,14 @@
 .icon-button[data-action=remote-connect] svg{width:22px;height:22px}
 .survival-rule-options button{text-align:left}
 .tv.survival-game .players-grid{display:block;max-height:none;overflow:visible}
-.survival-board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr) minmax(0,1fr);align-items:center;gap:8px;height:calc(100dvh - 105px)}
+.survival-board{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,2.1fr) minmax(0,1.15fr);align-items:center;gap:8px;height:calc(100dvh - 105px)}
 .survival-board-dartboard{display:flex;align-items:center;justify-content:center;min-width:0;height:100%}
 .survival-board-dartboard svg{display:block;width:100%;height:100%;max-height:100%;object-fit:contain}
 .survival-board-side{position:relative;height:100%;min-width:0}
-.tv .survival-player{position:absolute;top:var(--player-top);left:0;display:flex;align-items:center;gap:5px;width:100%;height:calc(var(--player-height) - 1px);min-width:0;min-height:0;padding:2px 4px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.tv .survival-player{position:absolute;top:var(--player-top);left:0;display:flex;align-items:center;gap:5px;width:100%;height:calc(var(--player-height) - 1px);min-width:0;min-height:0;padding:0 4px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .survival-player.active{background:#ffc10722}
 .survival-player.eliminated{opacity:.48}
-.survival-sector{flex:none;color:var(--amber);font-size:clamp(22px,2.4vw,36px);font-weight:800;line-height:1}
+.survival-sector{flex:none;color:var(--amber);font-size:clamp(24px,2.6vw,42px);font-weight:800;line-height:1}
 .survival-avatar{flex:none;font-size:var(--survival-avatar-size)}
 .survival-player-info{flex:1;min-width:0}
 .survival-player-info strong,.survival-player-info small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -961,7 +961,7 @@
 .survival-recent p{margin:4px 0}
 @supports (width:1cqw){
   .tv.survival-game .scoreboard{container-type:inline-size}
-  .survival-board{height:min(calc(100dvh - 105px),calc(54.545cqw - 9px))}
+  .survival-board{height:min(calc(100dvh - 105px),calc(47.727cqw - 8px))}
 }
 @media(max-width:600px) and (orientation:portrait){
   .tv.game-active.score-entry-active .survival-controller .score-controls{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
