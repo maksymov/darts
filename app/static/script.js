@@ -16,6 +16,7 @@
   const x01StartTotalKey = 'darts.x01-start-total.v1';
   const survivalLivesKey = 'darts.survival-start-lives.v1';
   const survivalThrowsKey = 'darts.survival-throws-per-turn.v1';
+  const survivalRuleKeys = {eliminationLife:'darts.survival-elimination-life.v1',ownSectorLife:'darts.survival-own-sector-life.v1'};
   const checkoutColors = ['#ffc107','#0dcaf0','#20c997'];
   let showWelcome = false, welcomeStorageError = false;
   try {
@@ -121,6 +122,7 @@
   let view = 'home', buffer = '', hitMultiplier = 1, historyExpanded = false, gameHistoryEntry = false, leavingGameHistory = false;
   const storedSurvivalThrows = Number(storage.getItem(survivalThrowsKey));
   let survivalThrowsPerTurn = Number.isInteger(storedSurvivalThrows) && storedSurvivalThrows >= 1 && storedSurvivalThrows <= 3 ? storedSurvivalThrows : 3;
+  let survivalRules = {eliminationLife:storage.getItem(survivalRuleKeys.eliminationLife)==='true',ownSectorLife:storage.getItem(survivalRuleKeys.ownSectorLife)==='true'};
   const storedX01Total = Number(storage.getItem(x01StartTotalKey));
   const storedSurvivalLives = Number(storage.getItem(survivalLivesKey));
   const initialX01Total = Number.isInteger(storedX01Total)&&storedX01Total>=1&&storedX01Total<=9999 ? storedX01Total : game?.mode==='x01'&&Number.isInteger(game.total)&&game.total>=1&&game.total<=9999?game.total:501;
@@ -153,7 +155,7 @@
     const result = {
       view, blocked: !$('modal').hidden && modalType !== 'remote', hasGame: !!game,
       avatars: G.AVATARS,
-      survivalThrowsPerTurn, draft: {mode:draft.mode,total:draft.total,lives:draft.lives,players:draft.players.map(p=>({name:p.name,avatar:p.avatar}))},
+      survivalThrowsPerTurn, survivalRules, draft: {mode:draft.mode,total:draft.total,lives:draft.lives,players:draft.players.map(p=>({name:p.name,avatar:p.avatar}))},
       available: savedPlayers.filter(p=>!draft.players.some(player=>player.profileId===p.id)).map(p=>({id:p.id,name:p.name,avatar:p.avatar})),
       buffer
     };
@@ -184,6 +186,7 @@
         result.remaining = active.remaining;
         result.multiplier = hitMultiplier;
         result.pointsOut = active.pointsOut;
+        result.ownSectorLife = !!game.survivalRules?.ownSectorLife;
       } else if (active) result.target = G.SECTORS[active.progress] || '✓';
     }
     const serialized = JSON.stringify({result,game,draft});
@@ -286,6 +289,11 @@
           if(typeof value!=='string'||!/^[1-3]$/.test(value))remoteError='Выберите от 1 до 3 бросков.';
           else if(!storage.setItem(survivalThrowsKey,value))remoteError='Не удалось сохранить настройку бросков.';
           else{survivalThrowsPerTurn=Number(value);render();}
+        } else if (action === 'survival-rule') {
+          handled=true;
+          if (!Object.prototype.hasOwnProperty.call(survivalRuleKeys,value)) remoteError='Неизвестное правило.';
+          else if (!storage.setItem(survivalRuleKeys[value],String(!survivalRules[value]))) remoteError='Не удалось сохранить правило.';
+          else { survivalRules={...survivalRules,[value]:!survivalRules[value]};render(); }
         } else if (action === 'add-player') {
           handled = true;
           addRemotePlayer(value, false);
@@ -304,7 +312,7 @@
           else {
             try {
               const kind = game.mode === 'x01' ? (value === 'bust' ? 'bust' : 'score') : game.mode==='survival' ? 'hit' : ['skip','visit'].includes(turn.kind) ? 'visit' : value === 'hit' || value === 'miss' ? value : '';
-              const result = ['hit','miss','bust'].includes(kind) ? 0 : score;
+              const result = game.mode==='survival' ? score : ['hit','miss','bust'].includes(kind) ? 0 : score;
               if (!kind) throw new Error('Выберите результат хода.');
               G.edit(game,index,result,kind);
               const saved=persist();render();
@@ -324,7 +332,7 @@
       if (dataset) {
         const turnsBefore=game&&game.turns.length;
         handleAction({dataset});
-        if (action==='skip' && game.turns.length>turnsBefore && remoteError.startsWith('Пропуск сохранён в истории.')) remoteError='';
+        if (action==='skip' && game.turns.length>turnsBefore && (remoteError.startsWith('Пропуск сохранён в истории.')||remoteError.startsWith('Переход сохранён в истории.'))) remoteError='';
       }
       else if (!remoteError && !handled && action !== 'edit-score') remoteError = 'Это действие сейчас недоступно.';
     }
@@ -383,6 +391,7 @@
     scheduleRemote();
   }
   function fitPlayers() {
+    if (game?.mode === 'survival') return;
     const grid = document.querySelector('.players-grid');
     if (!grid || !game || !grid.children.length) return;
     const main = $('main'), history = document.querySelector('.history');
@@ -569,7 +578,7 @@
     }
     const circleIcon = score => scoreIconsEnabled ? S.iconFor(score, scoreIconRanges) : '';
     const cardRows = complete ? rows.slice().sort((a,b)=>(finishPlaces[a.id]||Infinity)-(finishPlaces[b.id]||Infinity)) : rows;
-    const cards = cardRows.map(p => {
+    const cards = game.mode==='survival' ? survivalBoardHTML(rows) : cardRows.map(p => {
       const place = finishPlaces[p.id];
       const isActive = !complete && (!win || finishingRound) && p.id === game.activeId, leader = complete ? place === 1 : leaders.length === 1 && leaders[0].id === p.id && rows.length > 1;
       const remaining = game.mode === 'x01' || game.mode === 'survival' ? p.remaining : (G.SECTORS[p.progress] || '✓');
@@ -590,7 +599,7 @@
       return `<article class="player-card ${isActive?'active':''} ${p.remaining===0&&game.mode==='survival'?'eliminated':''}" data-player-id="${esc(p.id)}" aria-label="${esc(p.name)}, ${game.mode==='x01'?'осталось '+remaining:game.mode==='survival'?'осталось '+remaining+' жизней, сектор '+p.sector:'цель '+remaining}${isActive?', сейчас ходит':''}${skipped?', пропущено подходов: '+skipped:''}"><div class="player-top"><span class="avatar" aria-hidden="true">${p.avatar}</span><div class="player-title"><h2 class="${leader?'leader-name':''}"><button class="player-name-menu" data-action="player-menu" data-player="${p.id}" aria-label="Настройки игрока ${esc(p.name)}" aria-haspopup="dialog">${esc(p.name)} ${leader?'<span aria-label="лидер">♛</span>':''}</button></h2></div></div><div class="turn-label ${gap?'has-gap':''}">${statusLabel}${skipped?' · Пропущено: '+skipped:''}</div>${game.mode==='survival'?'<div class="turn-label survival-life-label">Жизней осталось</div>':''}<div class="remaining">${remaining}</div>${game.mode==='x01'?chart:''}${game.mode==='sectors'?`<div class="progress-bar" aria-label="Пройдено ${p.progress} из 22"><span style="width:${p.progress/22*100}%"></span></div>`:''}${bottom}</article>`;
     }).join('');
     const controller = game.mode === 'survival' && win
-      ? '<aside class="controller"><div class="eyebrow">ПОСЛЕДНИЙ В ИГРЕ</div><h2>Партия завершена.</h2><p class="mode-description">Побеждает игрок, сохранивший последнюю жизнь.</p></aside>'
+      ? `<aside class="controller"><div class="eyebrow">ПОСЛЕДНИЙ В ИГРЕ</div><h2>Партия завершена.</h2><p class="mode-description">Побеждает игрок, сохранивший последнюю жизнь.</p>${survivalRecentHTML()}</aside>`
       : win && !finishingRound
       ? '<aside class="controller"><div class="eyebrow">ПОБЕДИТЕЛЬ ОПРЕДЕЛЁН</div><h2>Отличная партия.</h2><p class="mode-description">Остальные игроки могут продолжить до финиша.</p><button class="submit-score" data-action="home">Выбрать игру →</button></aside>'
       : game.mode === 'x01' ? controllerHTML(active) : game.mode === 'survival' ? survivalControllerHTML(active, rows) : sectorControllerHTML(active);
@@ -604,12 +613,42 @@
     return `<aside class="controller"><div class="score-controls"><div id="checkout-helper" class="checkout-helper" aria-live="polite">${checkoutHelperContents(active)}</div><div class="controller-heading"><strong>Ход: ${esc(active.name)}</strong><span>3 дротика</span></div><label class="score-display"><span>Очки<br>за ход</span><input id="score-input" type="text" inputmode="none" pattern="[0-9+]*" maxlength="11" autocomplete="off" aria-label="Очки за ход, например 12+8+24" placeholder="—" value="${buffer}" readonly></label>${keypadHTML()}<button id="submit-score" class="primary submit-score" data-action="submit">Записать ход →</button><div class="visit-actions"><button class="undo-button skip-key" data-action="skip" aria-label="Пропустить ход">. <span>Пропуск</span></button><button class="undo-button" data-action="undo" ${!game.turns.length?'disabled':''}>Отменить ход</button></div></div><div class="controller-foot">Цифры на клавиатуре тоже работают · Enter ↵</div></aside>`;
   }
   function survivalControllerHTML(active, standings) {
-    const eliminated = standings.filter(player => player.remaining === 0).length;
-    const playerSectors=standings.filter(player=>player.remaining>0).map(player=>player.sector);
     let thrown = 0;
     for (let i=game.turns.length-1;i>=0&&game.turns[i].playerId===active.id;i--) if (game.turns[i].kind!=='skip') thrown++;
     const limit=game.throwsPerTurn||1;
-    return `<aside class="controller survival-controller"><div class="score-controls"><div class="controller-heading"><strong>Ход: ${esc(active.name)}</strong><span>Бросок ${Math.min(thrown+1,limit)} из ${limit} · выбито: ${active.pointsOut}</span></div><div class="dartboard">${dartboardSVG(active.sector,playerSectors)}</div><p class="sector-target">Ваш сектор <strong>${active.sector}</strong> · жизней <strong>${active.remaining}</strong></p><label class="score-display"><span>Сектор<br>попадания</span><input id="score-input" type="text" inputmode="none" pattern="[0-9]*" maxlength="2" autocomplete="off" aria-label="Сектор попадания от 1 до 20, 25 или 50" placeholder="—" value="${buffer}" readonly><span class="hit-multiplier">×${hitMultiplier}</span></label>${keypadHTML(false,'survival')}<button id="submit-score" class="primary submit-score" data-action="submit">Записать попадание →</button><div class="controller-foot">${eliminated} ${plural(eliminated,'игрок выбыл','игрока выбыло','игроков выбыло')} · В 25 соперники теряют по 1 жизни, в 50 — по 2. ×2/×3 снимает 2/3 жизни в секторах 1–20.</div><div class="visit-actions"><button class="undo-button skip-key" data-action="skip" aria-label="Пропустить ход">. <span>Промах</span></button><button class="undo-button" data-action="undo" ${!game.turns.length?'disabled':''}>Отменить ход</button></div></div></aside>`;
+    return `<aside class="controller survival-controller"><div class="score-controls"><div class="controller-heading"><strong>Ход: ${esc(active.name)}</strong><span>Бросок ${Math.min(thrown+1,limit)} из ${limit} · снято: ${active.pointsOut}</span></div><p class="sector-target">Ваш сектор <strong>${active.sector}</strong> · жизней <strong>${active.remaining}</strong></p><label class="score-display"><span>Сектор<br>попадания</span><input id="score-input" type="text" inputmode="none" pattern="[0-9]*" maxlength="2" autocomplete="off" aria-label="Сектор попадания от 1 до 20, 25 или 50" placeholder="—" value="${buffer}" readonly><span class="hit-multiplier">×${hitMultiplier}</span></label>${keypadHTML(false,'survival')}<button id="submit-score" class="primary submit-score" data-action="submit">Записать попадание →</button><div class="visit-actions"><button class="undo-button skip-key" data-action="skip" aria-label="Передать ход">. <span>Переход</span></button><button class="undo-button" data-action="undo" ${!game.turns.length?'disabled':''}>Отменить ход</button></div></div>${survivalRecentHTML()}</aside>`;
+  }
+  function survivalBoardHTML(rows) {
+    const active=rows.find(player=>player.id===game.activeId);
+    const playerSectors=rows.filter(player=>player.remaining>0).map(player=>player.sector);
+    const left=[20,5,12,9,14,11,8,16,7,19],right=[1,18,4,13,6,10,15,2,17,3];
+    const maxSide=Math.max(left.filter(sector=>rows.some(p=>p.sector===sector)).length,right.filter(sector=>rows.some(p=>p.sector===sector)).length);
+    const size=Math.min(.22,1/Math.max(1,maxSide));
+    const scale=maxSide<=2?1.6:maxSide<=4?1.35:maxSide<=6?1.15:1;
+    const side=sectors=>{
+      const players=sectors.map((sector,index)=>({player:rows.find(p=>p.sector===sector),index})).filter(item=>item.player);
+      const centers=players.map(({index})=>Math.max(size/2,Math.min(1-size/2,(index+.5)/10)));
+      for(let i=1;i<centers.length;i++)centers[i]=Math.max(centers[i],centers[i-1]+size);
+      if(centers.length&&centers[centers.length-1]>1-size/2){
+        centers[centers.length-1]=1-size/2;
+        for(let i=centers.length-2;i>=0;i--)centers[i]=Math.min(centers[i],centers[i+1]-size);
+      }
+      return `<div class="survival-board-side">${players.map(({player:p},index)=>`<button class="survival-player ${p.id===game.activeId&&!G.finished(game)?'active':''} ${p.remaining===0?'eliminated':''}" style="--player-top:${(centers[index]-size/2)*100}%;--player-height:${size*100}%" data-action="player-menu" data-player="${esc(p.id)}" data-player-id="${esc(p.id)}" aria-label="${esc(p.name)}, сектор ${p.sector}, жизней ${p.remaining}, выбито игроков ${p.eliminated}, снято жизней ${p.pointsOut}. Настройки игрока"><span class="survival-sector">${p.sector}</span><span class="survival-avatar" aria-hidden="true">${esc(p.avatar)}</span><span class="survival-player-info"><strong title="${esc(p.name)}">${esc(p.name)}</strong><small>Выбил ${p.eliminated} · снял ${p.pointsOut}</small></span><span class="survival-lives" title="Осталось жизней"><span aria-hidden="true">♥ </span>${p.remaining}</span></button>`).join('')}</div>`;
+    };
+    return `<section class="survival-board ${maxSide<=4?'expanded':''}" style="--survival-name-size:clamp(12px,${1.15*scale}vw,${16*scale}px);--survival-lives-size:clamp(16px,${1.8*scale}vw,${25*scale}px);--survival-avatar-size:clamp(15px,${1.5*scale}vw,${22*scale}px)" aria-label="Игроки и их сектора">${side(left)}<div class="survival-board-dartboard">${dartboardSVG(active?.sector,playerSectors)}</div>${side(right)}</section>`;
+  }
+  function survivalRecentHTML() {
+    const start=Math.max(0,game.turns.length-5);
+    const items=game.turns.slice(start).map((turn,offset)=>{
+      const index=start+offset,player=game.players.find(p=>p.id===turn.playerId);
+      if(turn.kind==='skip')return `<li><strong>${esc(player.name)}</strong><span>Переход</span></li>`;
+      const before=G.standings({...game,turns:game.turns.slice(0,index)}).find(p=>p.id===turn.playerId);
+      const after=G.standings({...game,turns:game.turns.slice(0,index+1)}).find(p=>p.id===turn.playerId);
+      const damage=after.pointsOut-before.pointsOut,life=after.remaining-before.remaining;
+      const effect=[`снято ${damage}`,life?`жизни ${life>0?'+':'−'}${Math.abs(life)}`:''].filter(Boolean).join(' · ');
+      return `<li><strong>${esc(player.name)}</strong><span>${turn.score} ×${turn.multiplier||1} · ${effect}</span></li>`;
+    }).reverse();
+    return `<section class="survival-recent" aria-label="Последние броски"><strong>Последние броски</strong>${items.length?`<ol>${items.join('')}</ol>`:'<p>Пока нет бросков</p>'}</section>`;
   }
   function checkoutTargetText(target) {
     if (target.type === 'triple') return `Т${target.sector}`;
@@ -676,7 +715,7 @@
     const players = game.players.map(p=>({id:p.id,name:p.name}));
     if (game.mode === 'survival') return {mode:'survival',players,rows:game.turns.map((t,index)=>({
       index,player:players.find(p=>p.id===t.playerId).name,kind:t.kind,score:t.score,multiplier:t.multiplier||1,
-      label:t.kind==='skip'?'Промах':t.score===25?'25 · −1 всем':t.score===50?'50 · −2 всем':`${t.score} ×${t.multiplier||1}`
+      label:t.kind==='skip'?'Переход':t.score===25?'25 · −1 всем':t.score===50?'50 · −2 всем':`${t.score} ×${t.multiplier||1}`
     })).reverse()};
     if (game.mode === 'sectors') return {mode:'sectors',players,rows:game.turns.map((t,index)=>({
       index,player:players.find(p=>p.id===t.playerId).name,kind:t.kind,score:t.score,
@@ -799,7 +838,7 @@
     const options=mode==='x01'
       ? `<section class="mode-setup-option"><strong>Стартовый счёт</strong><div class="mode-setup-choices">${[301,501].map(total=>`<button data-action="mode-total" data-value="${total}" class="${draft.total===total?'selected':''}" aria-pressed="${draft.total===total}">${total}</button>`).join('')}<button data-action="mode-custom-total" class="${![301,501].includes(draft.total)?'selected':''}" aria-pressed="${![301,501].includes(draft.total)}">${![301,501].includes(draft.total)?`Свой · ${draft.total}`:'Свой счёт'}</button></div></section>`
       : mode==='survival'
-      ? `<section class="mode-setup-option"><strong>Жизни на игрока</strong><button data-action="mode-lives">Изменить · ${draft.lives}</button></section><section class="mode-setup-option"><strong>Бросков за ход</strong><div class="mode-setup-choices">${[1,2,3].map(throws=>`<button data-action="mode-throws" data-value="${throws}" class="${survivalThrowsPerTurn===throws?'selected':''}" aria-pressed="${survivalThrowsPerTurn===throws}">${throws}</button>`).join('')}</div></section>`
+      ? `<section class="mode-setup-option"><strong>Жизни на игрока</strong><button data-action="mode-lives">Изменить · ${draft.lives}</button></section><section class="mode-setup-option"><strong>Бросков за ход</strong><div class="mode-setup-choices">${[1,2,3].map(throws=>`<button data-action="mode-throws" data-value="${throws}" class="${survivalThrowsPerTurn===throws?'selected':''}" aria-pressed="${survivalThrowsPerTurn===throws}">${throws}</button>`).join('')}</div></section><section class="mode-setup-option survival-rule-options"><strong>Дополнительные правила</strong>${[['eliminationLife','+1 жизнь за выбитого игрока'],['ownSectorLife','Свой сектор: +1, +2 или +3 жизни']].map(([rule,label])=>`<button data-action="mode-rule" data-value="${rule}" class="${survivalRules[rule]?'selected':''}" aria-pressed="${survivalRules[rule]}">${survivalRules[rule]?'✓':'○'} ${label}</button>`).join('')}</section>`
       : '';
     const note=mode==='sectors'?'Дополнительных параметров нет.':'Настройки запомнятся для следующих партий.';
     return `<div class="mode-setup-options">${options}</div><p class="mode-setup-note">${note}</p><div class="dialog-actions"><button data-action="close">Отмена</button><button class="primary" data-action="mode-start">Начать игру</button></div>`;
@@ -1194,7 +1233,8 @@
       const next=game.players.find(p=>p.id===game.activeId);
       const winners=G.winners(game), result=winners.length>1?`Ничья: ${winners.map(w=>w.name).join(', ')}.`:win?`${win.name} побеждает!`:'';
       const survivalTarget=survivalTargetBefore&&game.players.find(player=>player.id===survivalTargetBefore.id),nextName=next?next.name:'никто';
-      announce(complete?`${result} Партия завершена.`:win?previousWinner?`${result} Осталось игроков: ${G.pendingFinish(game).length}.`:`${result} Остальным можно доиграть до конца.`:game.mode==='survival'?survivalBullDamage?`Попадание в ${score}: каждый соперник теряет до ${survivalBullDamage} ${plural(survivalBullDamage,'жизнь','жизни','жизней')}. Сейчас ходит ${nextName}.`:survivalTarget?`${survivalTarget.name} теряет ${survivalDamage} ${plural(survivalDamage,'жизнь','жизни','жизней')}. Сейчас ходит ${nextName}.`:`В этот сектор никто не попал. Сейчас ходит ${nextName}.`:kind==='hit'?`Сектор закрыт. Следующая цель: ${G.SECTORS[G.standings(game).find(row=>row.id===p.id).progress]}.`:`Ход записан. Сейчас ходит ${nextName}.`);
+      const ownSectorBonus=survivalTarget?.id===p.id&&game.survivalRules?.ownSectorLife;
+      announce(complete?`${result} Партия завершена.`:win?previousWinner?`${result} Осталось игроков: ${G.pendingFinish(game).length}.`:`${result} Остальным можно доиграть до конца.`:game.mode==='survival'?survivalBullDamage?`Попадание в ${score}: каждый соперник теряет до ${survivalBullDamage} ${plural(survivalBullDamage,'жизнь','жизни','жизней')}. Сейчас ходит ${nextName}.`:ownSectorBonus?`${p.name} получает ${multiplier||1} ${plural(multiplier||1,'жизнь','жизни','жизней')}. Сейчас ходит ${nextName}.`:survivalTarget?`${survivalTarget.name} теряет ${survivalDamage} ${plural(survivalDamage,'жизнь','жизни','жизней')}. Сейчас ходит ${nextName}.`:`В этот сектор никто не попал. Сейчас ходит ${nextName}.`:kind==='hit'?`Сектор закрыт. Следующая цель: ${G.SECTORS[G.standings(game).find(row=>row.id===p.id).progress]}.`:`Ход записан. Сейчас ходит ${nextName}.`);
       if(game.mode==='x01'&&scoreIconsEnabled){
         const emoji=S.iconFor(busted?0:score,scoreIconRanges);
         if(emoji)flyScoreEmojis(p.id);
@@ -1227,7 +1267,7 @@
     const name=game.players.find(p=>p.id===game.activeId).name;
     hitMultiplier=1;render(game.mode==='x01'||game.mode==='survival'?'key-five':'sector-hit',false);
     announce('Очередь передана. Сейчас ходит '+name+'.');
-    if(saved)toast('Пропуск сохранён в истории. Сейчас ходит '+name+'.');
+    if(saved)toast((game.mode==='survival'?'Переход':'Пропуск')+' сохранён в истории. Сейчас ходит '+name+'.');
   }
   function editReadOnlyInput(field, key) {
     const start=field.selectionStart,end=field.selectionEnd;
@@ -1241,13 +1281,13 @@
     if(candidate.length<=field.maxLength&&(field.id!=='score-input'||(/^\d*(?:\+\d*)*$/.test(candidate)&&candidate.split('+').length<=3)))field.setRangeText(text,from,to,'end');
     if(field.id==='score-input'){buffer=field.value;updateCheckoutHelper();}
   }
-  function createGame(mode,total,players,throwsPerTurn) {
+  function createGame(mode,total,players,throwsPerTurn,rules) {
     let setupPlayers=players;
     if(mode==='survival'){
       setupPlayers=players.map(player=>({...player,sector:undefined}));
       for(let i=setupPlayers.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[setupPlayers[i],setupPlayers[j]]=[setupPlayers[j],setupPlayers[i]];}
     }
-    const result=G.create(mode,total,setupPlayers,mode==='survival'?{throwsPerTurn}:undefined);
+    const result=G.create(mode,total,setupPlayers,mode==='survival'?{throwsPerTurn,survivalRules:rules}:undefined);
     setupPlayers.forEach((p,i)=>{if(p.profileId)result.players[i].profileId=p.profileId;});
     return result;
   }
@@ -1264,7 +1304,7 @@
     }
     view='game';render(G.winner(game)?'match-card-open':game.mode==='x01'||game.mode==='survival'?'key-five':'sector-hit',scrollFocus);
   }
-  function startGame(mode=draft.mode,total=mode==='survival'?draft.lives:draft.total) { if(mode==='survival'&&draft.players.length<2){toast('Для «Выбивания» нужны хотя бы два игрока.');return;}if(mode==='survival'&&draft.players.length>20){toast('В «Выбивании» может быть не больше 20 игроков — каждому нужен свой сектор.');return;}game=createGame(mode,total,draft.players,mode==='survival'?survivalThrowsPerTurn:undefined);comment=idleComment('',game.players[0].name);buffer='';hitMultiplier=1;historyExpanded=false;persist();enterGame(true,false);announce('Партия началась. Ходит '+game.players[0].name); }
+  function startGame(mode=draft.mode,total=mode==='survival'?draft.lives:draft.total) { if(mode==='survival'&&draft.players.length<2){toast('Для «Выбивания» нужны хотя бы два игрока.');return;}if(mode==='survival'&&draft.players.length>20){toast('В «Выбивании» может быть не больше 20 игроков — каждому нужен свой сектор.');return;}game=createGame(mode,total,draft.players,mode==='survival'?survivalThrowsPerTurn:undefined,survivalRules);comment=idleComment('',game.players[0].name);buffer='';hitMultiplier=1;historyExpanded=false;persist();enterGame(true,false);announce('Партия началась. Ходит '+game.players[0].name); }
   function startMode(mode,total) {
     if(mode==='x01'){
       total=Number(total);
@@ -1308,8 +1348,8 @@
     if(!effects||motionMedia.matches)return;
     requestAnimationFrame(()=>{
       for(const playerId of playerIds){
-        const card=Array.from(document.querySelectorAll('.player-card')).find(item=>item.dataset.playerId===playerId);
-        const icon=card&&card.querySelector('.remaining');
+        const card=Array.from(document.querySelectorAll('.survival-player')).find(item=>item.dataset.playerId===playerId);
+        const icon=card&&card.querySelector('.survival-lives');
         if(icon)launchEmojiBurst(icon,'😵');
       }
     });
@@ -1455,6 +1495,12 @@
       if(!storage.setItem(survivalThrowsKey,String(throws))){toast('Не удалось сохранить настройку бросков. Проверьте память браузера.');return;}
       survivalThrowsPerTurn=throws;openModeSetup('survival');return;
     }
+    if(action==='mode-rule'){
+      if(!Object.prototype.hasOwnProperty.call(survivalRuleKeys,value))return;
+      const enabled=!survivalRules[value];
+      if(!storage.setItem(survivalRuleKeys[value],String(enabled))){toast('Не удалось сохранить правило. Проверьте память браузера.');return;}
+      survivalRules={...survivalRules,[value]:enabled};openModeSetup('survival');focusTo('mode-rule||'+value+'|');return;
+    }
     if(action==='mode-start'){
       const {mode}=modalData,total=mode==='survival'?draft.lives:mode==='x01'?draft.total:501;
       closeModal();startMode(mode,total);return;
@@ -1564,7 +1610,7 @@
     if(action==='remove-player'){const p=game.players.find(p=>p.id===player);confirmAction('Убрать игрока?',`Результаты ${p.name} будут удалены из этой партии.`,'confirm-remove');modalData={player};return;}
     if(action==='confirm-remove'){const id=modalData.player;if(game.players.length>1&&!(game.mode==='survival'&&game.players.length<=2&&!G.winner(game))){const next=game.players[(game.players.findIndex(p=>p.id===id)+1)%game.players.length].id;game.players=game.players.filter(p=>p.id!==id);game.turns=game.turns.filter(t=>t.playerId!==id);if(game.activeId===id)game.activeId=next;G.reconcileFinish(game);persist();}closeModal();render(game.mode==='x01'||game.mode==='survival'?'key-five':'sector-hit');return;}
     if(action==='restart'){confirmAction('Начать заново?','Очки и история этой партии будут сброшены. Состав игроков сохранится.','confirm-restart');return;}
-    if(action==='rematch'||action==='confirm-restart'){const old=game;game=createGame(old.mode,old.total,old.players,old.mode==='survival'?(old.throwsPerTurn||1):undefined);comment=idleComment('Реванш? Вот это я понимаю — характер.');buffer='';hitMultiplier=1;persist();if(!$('modal').hidden)closeModal();render(game.mode==='x01'||game.mode==='survival'?'key-five':'sector-hit');return;}
+    if(action==='rematch'||action==='confirm-restart'){const old=game;game=createGame(old.mode,old.total,old.players,old.mode==='survival'?(old.throwsPerTurn||1):undefined,old.survivalRules);comment=idleComment('Реванш? Вот это я понимаю — характер.');buffer='';hitMultiplier=1;persist();if(!$('modal').hidden)closeModal();render(game.mode==='x01'||game.mode==='survival'?'key-five':'sector-hit');return;}
   }
   document.addEventListener('click',event=>{const b=event.target.closest('button[data-action]');if(b&&!b.disabled)handleAction(b);});
   document.addEventListener('input',event=>{if(event.target.id==='score-input'){let value='';for(const char of event.target.value){if(/\d/.test(char)&&value.length<11)value+=char;else if(char==='+'&&/\d$/.test(value)&&value.split('+').length<3&&value.length<11)value+=char;}event.target.value=value;buffer=value;updateCheckoutHelper();}  if(event.target.id==='dialog-number')event.target.value=event.target.value.replace(/\D/g,'').slice(0,['custom','custom-lives','x01-start-total'].includes(modalType)?4:3);if(event.target.matches('[data-survival-sector]')){event.target.value=event.target.value.replace(/\D/g,'').slice(0,2);updateSurvivalSectorValidation();}});

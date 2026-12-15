@@ -194,6 +194,35 @@ function run() {
     G.edit(g,0,2,'hit');assert.equal(G.winner(g).id,'p0');
     G.undo(g);assert.equal(G.winner(g),null);assert.equal(g.activeId,'p0');assert.equal(G.standings(g)[1].remaining,3);
   });
+  check('Survival optional lives follow the multiplier and replay after edits and undo',()=>{
+    const g=G.create('survival',2,[...players,{name:'Вера'}],{throwsPerTurn:3,survivalRules:{eliminationLife:true,ownSectorLife:true}});
+    g.players.forEach((p,i)=>{p.sector=i+1;});
+    G.record(g,1,'hit',3);
+    assert.equal(G.standings(g)[0].remaining,5);
+    G.record(g,2,'hit',2);
+    assert.deepEqual(G.standings(g).map(p=>p.remaining),[6,0,2]);
+    assert.equal(G.standings(g)[0].eliminated,1);
+    assert.equal(G.standings(g)[0].pointsOut,2);
+    assert.ok(G.valid(JSON.parse(JSON.stringify(g))));
+    G.edit(g,1,3,'hit');
+    assert.deepEqual(G.standings(g).map(p=>p.remaining),[6,2,0]);
+    G.undo(g);
+    assert.deepEqual(G.standings(g).map(p=>p.remaining),[5,2,2]);
+    G.undo(g);
+    assert.deepEqual(G.standings(g).map(p=>p.remaining),[2,2,2]);
+  });
+  check('Survival awards one life per eliminated opponent, including bull hits',()=>{
+    const g=G.create('survival',1,[...players,{name:'Вера'}],{survivalRules:{eliminationLife:true}});
+    G.record(g,50,'hit');
+    assert.deepEqual(G.standings(g).map(p=>p.remaining),[3,0,0]);
+    assert.equal(G.winner(g).id,'p0');
+    assert.equal(G.standings(g)[0].pointsOut,2);
+    assert.equal(G.valid({...g,survivalRules:{eliminationLife:'true',ownSectorLife:false}}),false);
+    const old=G.create('survival',2,players);delete old.survivalRules;
+    old.players[0].sector=1;old.players[1].sector=2;
+    G.record(old,1,'hit');assert.equal(G.standings(old)[0].remaining,1);
+    assert.ok(G.valid(old));
+  });
   check('Survival rejects invalid sectors and multipliers without changing the turn',()=>{
     const g=G.create('survival',10,players);
     for(const [sector,multiplier] of [[0,1],[21,1],[1,0],[1,4],[1,1.5]])assert.throws(()=>G.record(g,sector,'hit',multiplier));

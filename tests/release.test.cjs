@@ -150,7 +150,7 @@ async function run() {
     const appScript = fs.readFileSync('app/static/script.js', 'utf8');
     const boardFunction = appScript.match(/function dartboardSVG\(target,playerSectors\)\s*\{[\s\S]*?\n  \}/);
     assert.ok(boardFunction, 'Missing the survival dartboard renderer');
-    assert.match(appScript, /standings\.filter\(player=>player\.remaining>0\)\.map\(player=>player\.sector\)/);
+    assert.match(appScript, /rows\.filter\(player=>player\.remaining>0\)\.map\(player=>player\.sector\)/);
     const renderBoard = vm.runInNewContext(`(${boardFunction[0]})`, {esc: value => String(value)});
     const colorsBySector = svg => new Map([...svg.matchAll(/<path d="[^"]+" fill="([^"]+)" stroke="#212529" stroke-width="1\.2"\/><path d="[^"]+" fill="([^"]+)"\/><path d="[^"]+" fill="([^"]+)"\/><text[^>]* fill="([^"]+)" font-size="[^"]+">(\d+)<\/text>/g)]
       .map(([, main, double, triple, label, sector]) => [Number(sector), {main,double,triple,label}]));
@@ -175,10 +175,30 @@ async function run() {
     assert.ok(controller);
     const render = vm.runInNewContext(`(${controller[0]})`, {
       game:{turns:[],throwsPerTurn:3}, buffer:'', hitMultiplier:1,
-      esc:String, plural:()=>'', dartboardSVG:()=>'<svg></svg>', keypadHTML:()=>'<div class="keypad"></div>'
+      esc:String, survivalRecentHTML:()=>'', keypadHTML:()=>'<div class="keypad"></div>'
     });
     const output = render({id:'p0',name:'Игрок',sector:7,remaining:10,pointsOut:0},[{sector:7,remaining:10}]);
     assert.match(output, /class="controller survival-controller"[\s\S]*class="score-controls"[\s\S]*class="keypad"[\s\S]*id="submit-score"/);
+  });
+
+  await check('Survival board scales player labels without overlapping adjacent sectors', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const board = appScript.match(/function survivalBoardHTML\(rows\) \{[\s\S]*?\n  \}/);
+    assert.ok(board);
+    const render = vm.runInNewContext(`(${board[0]})`, {
+      game:{activeId:'p1'}, G:{finished:()=>false}, esc:String, dartboardSVG:()=>'<svg></svg>'
+    });
+    const players = sectors => sectors.map(sector=>({id:'p'+sector,sector,name:'Игрок '+sector,avatar:'🎯',remaining:10,eliminated:0,pointsOut:0}));
+    const small=render(players([5,12])), full=render(players(Array.from({length:20},(_,i)=>i+1)));
+    assert.match(small,/survival-board expanded/);
+    assert.doesNotMatch(full,/survival-board expanded/);
+    assert.equal((full.match(/class="survival-player /g)||[]).length,20);
+    for (const html of [small,full]) {
+      for (const side of html.matchAll(/<div class="survival-board-side">([\s\S]*?)<\/div>/g)) {
+        const boxes=[...side[1].matchAll(/--player-top:([\d.]+)%;--player-height:([\d.]+)%/g)].map(([,top,height])=>({top:Number(top),height:Number(height)}));
+        for(let i=1;i<boxes.length;i++) assert.ok(boxes[i].top+1e-8>=boxes[i-1].top+boxes[i-1].height);
+      }
+    }
   });
 
   await check('Survival accepts bull hits from the board and phone remote', () => {
@@ -194,7 +214,7 @@ async function run() {
 
   await check('Every survival start reshuffles players and assigns fresh unique sectors', () => {
     const appScript = fs.readFileSync('app/static/script.js', 'utf8');
-    const createGame = appScript.match(/function createGame\(mode,total,players,throwsPerTurn\) \{[\s\S]*?\n  \}/);
+    const createGame = appScript.match(/function createGame\(mode,total,players,throwsPerTurn,rules\) \{[\s\S]*?\n  \}/);
     assert.ok(createGame, 'Missing the game creation helper');
     let call = 0;
     const creationInputs = [];
@@ -312,7 +332,7 @@ async function run() {
     const animation = appScript.slice(appScript.indexOf('function flyEliminationEmojis('), appScript.indexOf('function react('));
     assert.match(record, /newlyEliminated/);
     assert.match(record, /flyEliminationEmojis\(newlyEliminated\)/);
-    assert.match(animation, /card\.querySelector\('\.remaining'\)/);
+    assert.match(animation, /card\.querySelector\('\.survival-lives'\)/);
     assert.match(animation, /launchEmojiBurst\(icon,'😵'\)/);
     assert.match(animation, /playerIds/);
   });

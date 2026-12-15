@@ -14,8 +14,10 @@ function fixture() {
     isDefaultName:name => /^Игрок \d+$/i.test(name.trim()),
     x01StartTotalKey:'x01-start',survivalLivesKey:'survival-lives',
     survivalThrowsKey:'survival-throws',survivalThrowsPerTurn:3,
+    survivalRuleKeys:{eliminationLife:'elimination',ownSectorLife:'own-sector'},
+    survivalRules:{eliminationLife:false,ownSectorLife:false},
     storage:{setItem(key,value){context.savedSetting=[key,value];return true;}},
-    render() {}, persist:() => true, handleAction({dataset}) { context.handled=dataset; }
+    render() {}, toast() {}, persist:() => true, handleAction({dataset}) { context.handled=dataset; }
   };
   context.newSavedPlayer = p => {
     const saved = {id:'s' + context.playerIdSequence++, name:p.name, avatar:p.avatar};
@@ -70,6 +72,12 @@ assert.equal(app.handled.value,'survival');
 assert.ok(app.send('survival-throws','4'));
 assert.equal(app.send('survival-throws','2'),'');
 assert.equal(app.survivalThrowsPerTurn,2);
+assert.equal(app.send('survival-rule','eliminationLife'),'');
+assert.equal(app.survivalRules.eliminationLife,true);
+assert.deepEqual(app.savedSetting,['elimination','true']);
+assert.equal(app.send('survival-rule','ownSectorLife'),'');
+assert.equal(app.survivalRules.ownSectorLife,true);
+assert.ok(app.send('survival-rule','toString'));
 for (const value of [null,{name:' ',avatar:'🎯'},{name:'x'.repeat(25),avatar:'🎯'},{name:'Аня',avatar:'invalid'}]) {
   assert.ok(app.send('add-player', value));
   assert.equal(app.draft.players.length, 0);
@@ -92,5 +100,23 @@ assert.notEqual(app.game.players[1].id, 'p0');
 app.finished = true;
 assert.ok(app.send('add-player', {name:'Глеб',avatar:'🎯'}));
 assert.equal(app.game.players.length, 2);
+
+app.finished = false;
+app.game = {mode:'survival',players:[{id:'p0'}],turns:[{playerId:'p0',kind:'hit',score:7,multiplier:2}]};
+app.G.edit = (game,index,score,kind) => { app.edit = {index,score,kind}; };
+assert.equal(app.send('edit-score','12',app.revision,0),'');
+assert.equal(app.edit.score,12);
+assert.equal(app.edit.kind,'hit');
+
+const remoteSource=fs.readFileSync('remote/remote.js','utf8');
+const setupCode=remoteSource.slice(remoteSource.indexOf('  function modeSetupHTML('),remoteSource.indexOf('  function render()'));
+const remoteContext={
+  state:{survivalThrowsPerTurn:3,survivalRules:{eliminationLife:true,ownSectorLife:false}},
+  inputFormHTML:()=>'',button:(action,text,value,extra)=>`<button data-action="${action}" data-value="${value}" ${extra||''}>${text}</button>`
+};
+vm.runInNewContext(setupCode,remoteContext);
+const setup=remoteContext.modeSetupHTML('survival',{lives:10},true);
+assert.match(setup,/data-value="eliminationLife"[^>]*aria-pressed="true"/);
+assert.match(setup,/data-value="ownSectorLife"[^>]*aria-pressed="false"/);
 
 console.log('Remote setup checks passed');

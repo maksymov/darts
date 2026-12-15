@@ -61,7 +61,7 @@
     }
     const assigned = new Set();
     return {
-      version: 2, mode, total: Number(total), ...(mode === 'survival' ? { throwsPerTurn: Number.isInteger(options?.throwsPerTurn) && options.throwsPerTurn >= 1 && options.throwsPerTurn <= 3 ? options.throwsPerTurn : 3 } : {}),
+      version: 2, mode, total: Number(total), ...(mode === 'survival' ? { throwsPerTurn: Number.isInteger(options?.throwsPerTurn) && options.throwsPerTurn >= 1 && options.throwsPerTurn <= 3 ? options.throwsPerTurn : 3, survivalRules: { eliminationLife: options?.survivalRules?.eliminationLife === true, ownSectorLife: options?.survivalRules?.ownSectorLife === true } } : {}),
       players: names.map((p, i) => {
         let sector = p.sector;
         if (mode === 'survival' && (!Number.isInteger(sector) || sector < 1 || sector > 20 || assigned.has(sector))) {
@@ -73,7 +73,7 @@
       activeId: 'p0', turns: [], winnerId: null, finishTurnIndex: null, finishOrder: [], finishQueue: [], finishingRound: false, createdAt: Date.now()
     };
   }
-  function applySurvivalHit(rows, thrower, score, multiplier, turnIndex) {
+  function applySurvivalHit(rows, thrower, score, multiplier, turnIndex, rules) {
     const targets = score === 25 || score === 50
       ? rows.filter(row => row.id !== thrower.id && row.remaining > 0)
       : [rows.find(row => row.sector === score && row.remaining > 0)];
@@ -82,12 +82,20 @@
     for (const target of targets) {
       if (!target) continue;
       hit = true;
+      if (target.id === thrower.id && rules?.ownSectorLife) {
+        target.remaining += damagePerTarget;
+        target.last = `+${damagePerTarget}`;
+        continue;
+      }
       const damage = Math.min(target.remaining, damagePerTarget);
       target.remaining -= damage;
       target.last = `−${damage}`;
       if (target.id !== thrower.id) {
         thrower.pointsOut += damage;
-        if (target.remaining === 0) thrower.eliminated++;
+        if (target.remaining === 0) {
+          thrower.eliminated++;
+          if (rules?.eliminationLife) thrower.remaining++;
+        }
       }
       if (target.remaining === 0) target.eliminatedAt = turnIndex;
     }
@@ -100,7 +108,7 @@
       if (!thrower) continue;
       thrower.visits++;
       if (turn.kind === 'skip') { thrower.last = 'Пропуск'; continue; }
-      applySurvivalHit(rows, thrower, turn.score, turn.multiplier || 1, i);
+      applySurvivalHit(rows, thrower, turn.score, turn.multiplier || 1, i, game.survivalRules);
     }
     return rows;
   }
@@ -134,7 +142,7 @@
         const turn = game.turns[i], thrower = rows.find(row => row.id === turn.playerId);
         if (!thrower) continue;
         thrower.visits++;
-        if (turn.kind !== 'skip') applySurvivalHit(rows, thrower, turn.score, turn.multiplier || 1, i);
+        if (turn.kind !== 'skip') applySurvivalHit(rows, thrower, turn.score, turn.multiplier || 1, i, game.survivalRules);
         const survivors = rows.filter(row => row.remaining > 0);
         if (survivors.length === 1) return { id: survivors[0].id, turnIndex: i, visits: thrower.visits };
       }
@@ -392,6 +400,7 @@
       Array.isArray(game.players) && game.players.length > 0 && game.players.every(p => p && typeof p.id === 'string' && typeof p.name === 'string') &&
       (game.mode !== 'survival' || game.players.every(p => Number.isInteger(p.sector) && p.sector >= 1 && p.sector <= 20)) &&
       (game.mode !== 'survival' || game.throwsPerTurn === undefined || Number.isInteger(game.throwsPerTurn) && game.throwsPerTurn >= 1 && game.throwsPerTurn <= 3) &&
+      (game.mode !== 'survival' || game.survivalRules === undefined || game.survivalRules && typeof game.survivalRules === 'object' && typeof game.survivalRules.eliminationLife === 'boolean' && typeof game.survivalRules.ownSectorLife === 'boolean') &&
       game.players.some(p => p.id === game.activeId) && Array.isArray(game.turns) && game.turns.every(t => t && Number.isFinite(t.score) && t.score >= 0 && game.players.some(p => p.id === t.playerId) &&
         (game.mode !== 'survival' || t.kind === 'skip' && t.score === 0 || t.kind === 'hit' && Number.isInteger(t.score) && (t.score >= 1 && t.score <= 20 || t.score === 25 || t.score === 50) && [1, 2, 3].includes(t.multiplier)) &&
         (t.kind !== 'skip' || t.score === 0) && (t.kind !== 'visit' || game.mode === 'sectors' && Number.isInteger(t.score) && t.score <= SECTORS.length));

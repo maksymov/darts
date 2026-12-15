@@ -933,10 +933,35 @@
 .header-actions .icon-button svg{width:22px;height:22px}
 .icon-button[data-action=remote-connect]{display:grid;place-items:center}
 .icon-button[data-action=remote-connect] svg{width:22px;height:22px}
-.tv.game-active .survival-controller .dartboard{flex:1;min-height:0}
-.tv.game-active .survival-controller .dartboard svg{width:100%;height:100%;max-height:100%;object-fit:contain}
-@media(max-width:600px), (max-width:900px) and (max-height:500px) and (orientation:landscape){
-  .survival-controller .dartboard{display:none}
+.survival-rule-options button{text-align:left}
+.tv.survival-game .players-grid{display:block;max-height:none;overflow:visible}
+.survival-board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr) minmax(0,1fr);align-items:center;gap:8px;height:calc(100dvh - 105px)}
+.survival-board-dartboard{display:flex;align-items:center;justify-content:center;min-width:0;height:100%}
+.survival-board-dartboard svg{display:block;width:100%;height:100%;max-height:100%;object-fit:contain}
+.survival-board-side{position:relative;height:100%;min-width:0}
+.tv .survival-player{position:absolute;top:var(--player-top);left:0;display:flex;align-items:center;gap:5px;width:100%;height:calc(var(--player-height) - 1px);min-width:0;min-height:0;padding:2px 4px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.survival-player.active{background:#ffc10722}
+.survival-player.eliminated{opacity:.48}
+.survival-sector{flex:none;color:var(--amber);font-size:clamp(12px,1.2vw,18px);font-weight:800}
+.survival-avatar{flex:none;font-size:var(--survival-avatar-size)}
+.survival-player-info{flex:1;min-width:0}
+.survival-player-info strong,.survival-player-info small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.survival-player-info strong{font-size:var(--survival-name-size)}
+.survival-player-info small{font-size:clamp(8px,.75vw,11px);color:var(--muted)}
+.survival-lives{flex:none;font-size:var(--survival-lives-size);font-weight:800}
+.survival-lives span{color:var(--danger);font-size:.65em}
+.survival-board.expanded .survival-player{flex-wrap:wrap;align-content:center;gap:0 5px}
+.survival-board.expanded .survival-player-info{order:1;flex:0 0 100%}
+.survival-board.expanded .survival-lives{margin-left:auto}
+.survival-recent{flex:0 0 auto;max-height:25%;overflow:auto;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12px}
+.survival-recent ol{list-style:none;padding:0;margin:4px 0 0}
+.survival-recent li{display:flex;justify-content:space-between;gap:6px;padding:2px 0}
+.survival-recent li strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.survival-recent li span{min-width:0;text-align:right}
+.survival-recent p{margin:4px 0}
+@supports (width:1cqw){
+  .tv.survival-game .scoreboard{container-type:inline-size}
+  .survival-board{height:min(calc(100dvh - 105px),calc(54.545cqw - 9px))}
 }
 @media(max-width:600px) and (orientation:portrait){
   .tv.game-active.score-entry-active .survival-controller .score-controls{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
@@ -951,11 +976,15 @@
   .tv.game-active .survival-controller .sector-target strong{display:inline;font-size:14px}
   .tv.game-active .survival-controller .keypad .small-key{font-size:clamp(7px,1.3vw,10px);letter-spacing:-.3px;line-height:1.1}
 }
-@media(max-width:600px) and (orientation:portrait), (max-width:900px) and (max-height:500px) and (orientation:landscape){
-  .tv.survival-game .players-grid.mobile-player-grid{grid-auto-rows:auto}
-  .tv.survival-game .players-grid.mobile-player-grid:not(.single-player-grid) .player-card{height:auto;min-height:145px;grid-template-rows:auto auto auto 1fr}
-  .tv.survival-game .players-grid.mobile-player-grid .player-title h2{font-size:clamp(14px,4vw,16px)}
-  .tv.survival-game .players-grid.mobile-player-grid .survival-life-label{grid-row:3}
-  .tv.survival-game .players-grid.mobile-player-grid .survival-stats{display:grid;grid-template-columns:1fr;gap:2px;white-space:normal;font-size:11px}
-  .tv.survival-game .players-grid.mobile-player-grid .survival-stats span{overflow:visible;text-align:left;white-space:normal}
+@media(max-width:600px), (max-width:900px) and (orientation:landscape){
+  .survival-board{height:auto;min-height:0;grid-template-columns:minmax(0,1fr);align-items:start;gap:2px}
+  .survival-board-dartboard,.survival-recent{display:none}
+  .survival-board-side{display:grid;height:auto;gap:2px}
+  .tv .survival-player{position:static;height:auto;min-height:44px}
+  .tv .survival-board.expanded .survival-player{flex-wrap:nowrap;gap:5px}
+  .survival-board.expanded .survival-player-info{order:0;flex:1}
+  .survival-board.expanded .survival-lives{margin-left:0}
+  .survival-player-info strong{font-size:clamp(11px,3.8vw,16px)}
+  .survival-avatar{font-size:clamp(15px,4vw,20px)}
+  .survival-lives{font-size:clamp(16px,5vw,22px)}
 }
