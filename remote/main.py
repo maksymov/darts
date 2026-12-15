@@ -48,7 +48,7 @@ async def index(request):
 
 async def static_file(request):
     name = request.match_info["name"]
-    if name not in ("remote.js", "remote.css"):
+    if name not in ("remote.js", "remote.css", "knockout-pins.png", "sector-stack.png", "x01-logo.png"):
         raise web.HTTPNotFound()
     return web.FileResponse(ROOT / name, headers={"Cache-Control": "no-cache"})
 

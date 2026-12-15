@@ -1,9 +1,9 @@
-const CACHE_NAME = 'darts-app-cache-2026-12-12-v12';
+const CACHE_NAME = 'darts-app-cache-2026-12-15-v63';
 const urlsToCache = [
   './', './index.html', './static/game.js', './static/match-extras.js', './static/match-card.js', './static/score-icons.js', './static/script.js', './static/style.css',
   './static/manifest.json', './static/img/icon-192x192.png',
   './static/img/icon-512x512.png', './static/img/apple-touch-icon.png',
-  './static/img/ishak2.png', './favicon.ico'
+  './static/img/ishak2.png', './static/img/knockout-pins.png?v=2', './static/img/sector-stack.png?v=1', './static/img/x01-logo.png?v=3', './favicon.ico'
 ];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(urlsToCache.map(url => new Request(url, {cache:'reload'})))));

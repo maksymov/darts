@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const G = require('../app/static/game.js');
 
 async function run() {
   let count = 0;
@@ -26,14 +27,231 @@ async function run() {
     assert.doesNotMatch(appScript, /data-score-icon-preset|data-score-icon-emoji/);
   });
 
+  await check('Phone remote control button uses a monochrome SVG icon', () => {
+    const appStyle = fs.readFileSync('app/static/style.css', 'utf8');
+    const remoteButton = appHtml.match(/<button class="icon-button" data-action="remote-connect"[^>]*>[\s\S]*?<\/button>/)?.[0];
+    assert.ok(remoteButton);
+    assert.match(remoteButton, /aria-label="Подключить телефон"/);
+    assert.match(remoteButton, /<svg viewBox="0 0 24 24"[^>]*stroke="currentColor"/);
+    assert.doesNotMatch(remoteButton, /📱/);
+    assert.match(appStyle, /\.header-actions \.icon-button\{display:grid;place-items:center\}/);
+    assert.match(appStyle, /\.header-actions \.icon-button svg\{width:22px;height:22px\}/);
+  });
+
   await check('Full help covers both game modes, settings and controls', () => {
     const appScript = fs.readFileSync('app/static/script.js', 'utf8');
     const help = appScript.slice(appScript.indexOf('function helpHTML()'), appScript.indexOf('function pushHelpHistory()'));
     assert.match(help, /class="help-page"/);
     assert.doesNotMatch(help, /openModal\(/);
-    for (const topic of ['Начало партии','X01: 301','По секторам','Карточки, статистика','Настройки и комментатор','Управление','Сохранение и обновления','data-action="numpad-help"']) {
+    for (const topic of ['Начало партии','<h3>X01</h3>','По секторам','Карточки, статистика','Настройки и комментатор','Управление','Сохранение и обновления','data-action="numpad-help"']) {
       assert.ok(help.includes(topic), `Missing help topic: ${topic}`);
     }
+  });
+
+  await check('Mode cards open remembered per-mode setup dialogs', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const home = appScript.slice(appScript.indexOf('function homeHTML()'), appScript.indexOf('function gameHTML()'));
+    const setup = appScript.slice(appScript.indexOf('function modeSetupHTML('), appScript.indexOf('function settingsHTML()'));
+    const appStyle = fs.readFileSync('app/static/style.css', 'utf8');
+    const remoteScript = fs.readFileSync('remote/remote.js', 'utf8');
+    const remoteStyle = fs.readFileSync('remote/remote.css', 'utf8');
+    const remoteMain = fs.readFileSync('remote/main.py', 'utf8');
+    const appWorker = fs.readFileSync('app/sw.js', 'utf8');
+    const releaseWorker = fs.readFileSync('sw.js', 'utf8');
+    assert.match(home, /title:'X01'/);
+    assert.match(home, /class="knockout-mode-icon"/);
+    assert.match(remoteScript, /class="knockout-mode-icon"/);
+    assert.match(home, /src="\.\/static\/img\/knockout-pins\.png\?v=2"/);
+    assert.match(remoteScript, /src="\/assets\/knockout-pins\.png\?v=2"/);
+    assert.match(remoteMain, /"knockout-pins\.png"/);
+    assert.match(appWorker, /\.\/static\/img\/knockout-pins\.png\?v=2/);
+    assert.match(releaseWorker, /\/app\/static\/img\/knockout-pins\.png\?v=2/);
+    assert.ok(fs.existsSync('app/static/img/knockout-pins.png'));
+    assert.ok(fs.existsSync('remote/knockout-pins.png'));
+    assert.match(appStyle, /\.mode-symbol \.knockout-mode-icon/);
+    assert.match(remoteStyle, /\.mode-symbol \.knockout-mode-icon/);
+    assert.match(home, /src="\.\/static\/img\/sector-stack\.png\?v=1"/);
+    assert.match(remoteScript, /src="\/assets\/sector-stack\.png\?v=1"/);
+    assert.match(remoteMain, /"sector-stack\.png"/);
+    assert.match(appWorker, /\.\/static\/img\/sector-stack\.png\?v=1/);
+    assert.match(releaseWorker, /\/app\/static\/img\/sector-stack\.png\?v=1/);
+    assert.ok(fs.existsSync('app/static/img/sector-stack.png'));
+    assert.ok(fs.existsSync('remote/sector-stack.png'));
+    assert.match(home, /src="\.\/static\/img\/x01-logo\.png\?v=3"/);
+    assert.match(remoteScript, /src="\/assets\/x01-logo\.png\?v=3"/);
+    assert.match(remoteMain, /"x01-logo\.png"/);
+    assert.match(appWorker, /\.\/static\/img\/x01-logo\.png\?v=3/);
+    assert.match(releaseWorker, /\/app\/static\/img\/x01-logo\.png\?v=3/);
+    assert.ok(fs.existsSync('app/static/img/x01-logo.png'));
+    assert.ok(fs.existsSync('remote/x01-logo.png'));
+    assert.match(appStyle, /\.mode-symbol \.sector-mode-icon,\.mode-symbol \.knockout-mode-icon\{[^}]*height:48px/);
+    assert.match(appStyle, /\.mode-symbol \.x01-mode-icon\{[^}]*width:72px;height:36px/);
+    assert.match(remoteStyle, /\.mode-symbol \.sector-mode-icon, \.mode-symbol \.knockout-mode-icon \{[^}]*height:\s*44px/);
+    assert.match(remoteStyle, /\.mode-symbol \.x01-mode-icon \{[^}]*width:\s*64px; height:\s*32px/);
+    assert.doesNotMatch(home, /Быстрая партия|Классика|Начать игру/);
+    assert.doesNotMatch(home, /setup-preferences|data-action="mode-total"|data-action="mode-lives"|data-action="mode-throws"/);
+    assert.match(setup, /data-action="mode-total"/);
+    assert.match(setup, /data-action="mode-lives"/);
+    assert.match(setup, /data-action="mode-throws"/);
+    assert.match(setup, /data-action="mode-start"/);
+    assert.match(setup, /data-action="mode-custom-total"/);
+    assert.match(appScript, /modalType==='x01-start-total'/);
+    assert.match(appScript, /Стартовый счёт: от 1 до 9999/);
+    assert.match(appScript, /survivalThrowsPerTurn = .*: 3/);
+    assert.match(appScript, /darts\.x01-start-total\.v1/);
+    assert.match(appScript, /darts\.survival-start-lives\.v1/);
+    assert.match(appScript, /if\(action==='mode'\)\{if\(value==='sectors'\)\{startMode\('sectors',501\);return;\}openModeSetup\(value\);return;\}/);
+    assert.match(remoteScript, /b\.dataset\.action === 'open-mode-setup' && b\.dataset\.value === 'sectors'\) \{ send\('remote-start-mode','sectors:501'\);return; \}/);
+    assert.match(appStyle, /\.mode-setup-backdrop\{align-items:flex-start;overflow:visible/);
+    assert.match(appStyle, /\.tv \.mode-setup-dialog\{max-height:none;overflow:visible\}/);
+    assert.match(remoteScript, /function modeSetupHTML\(/);
+    assert.match(remoteScript, /data-action="open-mode-setup"/);
+    assert.match(remoteScript, /Стартовый счёт \(1–9999\)/);
+    assert.match(remoteScript, /inputForm\.type==='x01-total'\?'custom-total'/);
+    assert.match(remoteScript, /button\('remote-start-mode','Начать игру'/);
+    assert.doesNotMatch(remoteScript, /class="setup-options"/);
+    assert.match(remoteStyle, /\.mode-setup-backdrop \{[^}]*overflow: visible/);
+  });
+
+  await check('Starting a new game replaces the previous match without a confirmation dialog', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const remoteScript = fs.readFileSync('remote/remote.js', 'utf8');
+    const startMode = appScript.slice(appScript.indexOf('function startMode('), appScript.indexOf('function goHome('));
+    assert.match(startMode, /startGame\(mode,startTotal\);/);
+    assert.doesNotMatch(startMode, /confirmAction|confirm-start/);
+    assert.doesNotMatch(appScript, /confirm-start|confirmStart/);
+    assert.doesNotMatch(remoteScript, /confirm-start|confirmStart/);
+  });
+
+  await check('Survival sectors are assigned in-game with duplicate values marked immediately', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const remoteScript = fs.readFileSync('remote/remote.js', 'utf8');
+    const appStyle = fs.readFileSync('app/static/style.css', 'utf8');
+    const home = appScript.slice(appScript.indexOf('function homeHTML()'), appScript.indexOf('function gameHTML()'));
+    const game = appScript.slice(appScript.indexOf('function gameHTML()'), appScript.indexOf('function plural('));
+    assert.doesNotMatch(home, /draft-sector|Сектор можно изменить/);
+    assert.match(game, /data-action="assign-survival-sectors"/);
+    assert.match(appScript, /function survivalSectorSetupHTML\(\)/);
+    assert.match(appScript, /counts\.get\(value\)>1/);
+    assert.match(appScript, /field\.classList\.toggle\('invalid-sector',isInvalid\)/);
+    assert.match(appScript, /data-action="save-survival-sectors"/);
+    assert.match(appStyle, /\.survival-sector-row input\.invalid-sector/);
+    assert.doesNotMatch(remoteScript, /open-sector|set-sector/);
+  });
+
+  await check('Survival dartboard colors active players and dims other sectors', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const boardFunction = appScript.match(/function dartboardSVG\(target,playerSectors\)\s*\{[\s\S]*?\n  \}/);
+    assert.ok(boardFunction, 'Missing the survival dartboard renderer');
+    assert.match(appScript, /standings\.filter\(player=>player\.remaining>0\)\.map\(player=>player\.sector\)/);
+    const renderBoard = vm.runInNewContext(`(${boardFunction[0]})`, {esc: value => String(value)});
+    const colorsBySector = svg => new Map([...svg.matchAll(/<path d="[^"]+" fill="([^"]+)" stroke="#212529" stroke-width="1\.2"\/><path d="[^"]+" fill="([^"]+)"\/><path d="[^"]+" fill="([^"]+)"\/><text[^>]* fill="([^"]+)" font-size="[^"]+">(\d+)<\/text>/g)]
+      .map(([, main, double, triple, label, sector]) => [Number(sector), {main,double,triple,label}]));
+    const regular = colorsBySector(renderBoard(11));
+    const survivalSvg=renderBoard(11,[11,4]),survival=colorsBySector(survivalSvg);
+    assert.equal(regular.get(11).main, '#ffc107');
+    assert.equal(survival.get(11).main, '#ffc107');
+    assert.equal(regular.get(4).double, '#dc3545');
+    assert.equal(survival.get(4).main, '#f8f9fa');
+    assert.equal(survival.get(4).double, '#dc3545');
+    assert.equal(survival.get(4).label, '#f8f9fa');
+    assert.equal(regular.get(8).double, '#198754');
+    assert.equal(survival.get(8).main, '#343a40');
+    assert.equal(survival.get(8).double, '#495057');
+    assert.equal(survival.get(8).label, '#868e96');
+    assert.deepEqual([...survivalSvg.matchAll(/<circle cx="150" cy="150" r="(?:16|7)" fill="([^"]+)"/g)].map(([, fill]) => fill), ['#495057','#6c757d']);
+  });
+
+  await check('Survival accepts bull hits from the board and phone remote', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const remoteScript = fs.readFileSync('remote/remote.js', 'utf8');
+    assert.match(appScript, /sector===25\|\|sector===50/);
+    assert.match(appScript, /Сектор попадания от 1 до 20, 25 или 50/);
+    assert.match(remoteScript, /Сектор попадания \(1–20, 25 или 50\)/);
+    assert.match(remoteScript, /editing\.mode==='survival'\?50:180/);
+    assert.match(remoteScript, /state\.buffer === '25'/);
+    assert.match(remoteScript, /state\.buffer === '50'/);
+  });
+
+  await check('Every survival start reshuffles players and assigns fresh unique sectors', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const createGame = appScript.match(/function createGame\(mode,total,players,throwsPerTurn\) \{[\s\S]*?\n  \}/);
+    assert.ok(createGame, 'Missing the game creation helper');
+    let call = 0;
+    const creationInputs = [];
+    const context = {
+      G: {
+        create(mode,total,players,options) {
+          creationInputs.push(Array.from(players,p=>({name:p.name,sector:p.sector})));
+          return G.create(mode,total,players,options);
+        }
+      },
+      Math: {
+        floor: Math.floor,
+        random() {
+          call++;
+          if (call === 1) return 0;
+          if (call === 2 || call === 4) return 0.99;
+          if (call === 3) return 0.5;
+          return 0.99;
+        }
+      }
+    };
+    const makeGame = vm.runInNewContext(`(${createGame[0]})`, context);
+    const players = [{name:'Аня',sector:4},{name:'Борис',sector:8},{name:'Вера',sector:12}];
+    const first = makeGame('survival',10,players,3);
+    const second = makeGame('survival',10,players,3);
+    assert.deepEqual(Array.from(first.players,p=>p.name),['Вера','Борис','Аня']);
+    assert.deepEqual(Array.from(second.players,p=>p.name),['Аня','Вера','Борис']);
+    assert.deepEqual(creationInputs[0],[{name:'Вера',sector:undefined},{name:'Борис',sector:undefined},{name:'Аня',sector:undefined}]);
+    assert.deepEqual(creationInputs[1],[{name:'Аня',sector:undefined},{name:'Вера',sector:undefined},{name:'Борис',sector:undefined}]);
+    for (const game of [first,second]) {
+      const sectors = Array.from(game.players,p=>p.sector);
+      assert.equal(new Set(sectors).size,sectors.length);
+      assert.ok(sectors.every(sector=>Number.isInteger(sector)&&sector>=1&&sector<=20));
+    }
+  });
+
+  await check('Numpad multiply and plus keys cycle the survival multiplier', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const helper = appScript.match(/function isSurvivalMultiplierKey\(event\)\s*\{[\s\S]*?\n  \}/);
+    assert.ok(helper, 'Missing the survival multiplier key matcher');
+    const matchesKey = vm.runInNewContext(`(${helper[0]})`);
+    for (const event of [
+      {code:'NumpadMultiply'}, {code:'NumpadAdd'}, {key:'*',code:'Digit8',shiftKey:true}, {key:'+',code:'Equal',shiftKey:true},
+      {key:'Multiply'}, {key:'Add'}, {keyCode:106}, {keyCode:107}
+    ]) assert.equal(matchesKey(event), true);
+    for (const event of [{code:'NumpadEnter'}, {key:'='}, {key:'5'}]) assert.equal(matchesKey(event), false);
+    assert.match(appScript, /isSurvivalMultiplierKey\(event\)[\s\S]*?cycleSurvivalMultiplier\(\)/);
+    assert.match(appScript, /function cycleSurvivalMultiplier\(\)[\s\S]*?render\(focusKey\)/);
+    assert.match(appScript, /input\.id==='score-input'&&game&&game\.mode==='survival'\)\{cycleSurvivalMultiplier\(\);return;\}/);
+  });
+
+  await check('Keyboard multiplier cycling focuses the submit button', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const token = appScript.match(/function token\(el\)\s*\{[\s\S]*?\n  \}/);
+    const cycle = appScript.match(/function cycleSurvivalMultiplier\(\)\s*\{[\s\S]*?\n  \}/);
+    assert.ok(token && cycle, 'Missing the focus token or multiplier helper');
+    let restoredFocus;
+    const context = {
+      game: {mode:'survival'},
+      hitMultiplier: 1,
+      document: {getElementById: () => ({id:'submit-score'})},
+      render: focus => { restoredFocus = focus; }
+    };
+    vm.runInNewContext(`${token[0]};${cycle[0]};cycleSurvivalMultiplier()`, context);
+    assert.equal(context.hitMultiplier, 2);
+    assert.equal(restoredFocus, 'submit-score');
+  });
+
+  await check('Legacy users get a two-page, viewport-bounded welcome dialog', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const appStyle = fs.readFileSync('app/static/style.css', 'utf8');
+    assert.match(appScript, /darts\.release-welcome\.v2/);
+    assert.match(appScript, /Телефон — пульт, телевизор — табло/);
+    assert.match(appScript, /Новый режим — «Выбивание»/);
+    assert.match(appScript, /welcome-next/);
+    assert.match(appStyle, /\.release-welcome-dialog\{[^}]*max-height:calc\(100dvh - 24px\);overflow:hidden/);
   });
 
   await check('Settings and their subpages use document scrolling instead of modal scroll areas', () => {
@@ -67,6 +285,17 @@ async function run() {
     assert.match(animation, /player-score-column:last-child \.player-score-icon/);
     assert.match(animation, /const rect=icon\.getBoundingClientRect\(\)/);
     assert.doesNotMatch(animation, /querySelector\('\.avatar'\)/);
+  });
+
+  await check('Survival elimination launches dizzy emojis from the eliminated card', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const record = appScript.slice(appScript.indexOf('function record('), appScript.indexOf('function cycleSurvivalMultiplier('));
+    const animation = appScript.slice(appScript.indexOf('function flyEliminationEmojis('), appScript.indexOf('function react('));
+    assert.match(record, /newlyEliminated/);
+    assert.match(record, /flyEliminationEmojis\(newlyEliminated\)/);
+    assert.match(animation, /card\.querySelector\('\.remaining'\)/);
+    assert.match(animation, /launchEmojiBurst\(icon,'😵'\)/);
+    assert.match(animation, /playerIds/);
   });
 
   await check('Both entry points honour the saved previous version', () => {

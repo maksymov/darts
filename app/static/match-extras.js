@@ -27,7 +27,10 @@
       const row = rows.find(p => p.id === turn.playerId);
       if (!row) continue;
       if (turn.kind === 'skip') continue;
-      if (game.mode === 'sectors') {
+      if (game.mode === 'survival') {
+        row.points = row.pointsOut;
+        row.best = Math.max(row.best, row.pointsOut);
+      } else if (game.mode === 'sectors') {
         if (turn.kind === 'hit') row.hits++;
         else if (turn.kind === 'visit') row.hits += turn.score;
       } else if (turn.kind === 'bust' || turn.score > remaining[row.id]) {
@@ -45,8 +48,8 @@
   function leader(game) {
     const rows = G.standings(game);
     if (rows.length < 2) return null;
-    const best = game.mode === 'x01' ? Math.min(...rows.map(p => p.remaining)) : Math.max(...rows.map(p => p.progress));
-    const leaders = rows.filter(p => (game.mode === 'x01' ? p.remaining : p.progress) === best);
+    const best = game.mode === 'x01' ? Math.min(...rows.map(p => p.remaining)) : game.mode === 'survival' ? Math.max(...rows.map(p => p.pointsOut)) : Math.max(...rows.map(p => p.progress));
+    const leaders = rows.filter(p => (game.mode === 'x01' ? p.remaining : game.mode === 'survival' ? p.pointsOut : p.progress) === best);
     return leaders.length === 1 ? leaders[0].id : null;
   }
 
@@ -57,6 +60,7 @@
     const last = game.turns[game.turns.length - 1];
     if (last.kind === 'skip') return null;
     const row = G.standings(game).find(p => p.id === last.playerId);
+    if (game.mode === 'survival') return null;
     if (game.mode === 'sectors') {
       if (last.kind !== 'hit') return last.kind === 'miss' ? 'miss' : null;
       if (row.progress >= 20) return 'bull';
@@ -102,6 +106,7 @@
     const positions = G.finishPositions(game);
     let award = { title: 'Мишень одобряет', reason: 'Дошёл до нуля. Забрал победу.', quote: 'Я бы похлопал, но у меня копыта.' };
     if (winners.length > 1) award = { title: 'На равных', reason: 'Несколько игроков закончили круг с нулём.', quote: 'Мишень попросила ничью. Я поддержал.' };
+    else if (game.mode === 'survival') award = { title: 'Последний в игре', reason: `${champion.remaining} жизней сохранил, ${champion.pointsOut} очков снял.`, quote: 'Выстоял. Мишень запомнит этот взгляд.' };
     else if (game.mode === 'sectors') award = { title: 'Коллекционер секторов', reason: 'Все 22 цели закрыты — от 1 до 50.', quote: 'Всё собрал. Даже яблочко не оставил.' };
     else if (champion.best === 180) award = { title: 'Повелитель двадцаток', reason: '180 за ход и победа в партии.', quote: 'Уши до сих пор стоят по стойке смирно.' };
     else if (champion.busts >= 2) award = { title: 'Упрямство — тоже стратегия', reason: 'Переборов: ' + champion.busts + '. Но победа всё равно ваша.', quote: 'Сначала разгон. Потом точность. План сработал.' };

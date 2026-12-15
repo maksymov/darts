@@ -19,7 +19,7 @@
     console.error(error);
     return;
   }
-  let socket, state = null, pending = false, stopped = false, retry, editing = null, pendingEdit = false, inputForm = null, pendingForm = null;
+  let socket, state = null, pending = false, stopped = false, retry, editing = null, pendingEdit = false, inputForm = null, pendingForm = null, modeSetup = null;
   const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function button(action, text, value, extra) {
     return `<button data-action="${action}"${value === undefined ? '' : ` data-value="${esc(value)}"`} ${extra || ''}>${esc(text)}</button>`;
@@ -28,8 +28,8 @@
     if (!inputForm || inputForm.type !== type || inputForm.view !== state.view) return '';
     const fields = type === 'player'
       ? `<label for="new-player-name">Имя игрока</label><input id="new-player-name" maxlength="24" autocomplete="off" value="${esc(inputForm.name)}" required><span>Аватар</span><div class="avatar-options" role="group" aria-label="Выберите аватар">${state.avatars.map(avatar=>button('choose-avatar',avatar,avatar,`type="button" class="${avatar===inputForm.avatar?'selected':''}" aria-label="Аватар ${esc(avatar)}" aria-pressed="${avatar===inputForm.avatar}"`)).join('')}</div>`
-      : `<label for="custom-total">Стартовый счёт от 1 до 9999</label><input id="custom-total" type="number" inputmode="numeric" min="1" max="9999" step="1" value="${esc(inputForm.total)}" required>`;
-    return `<form id="input-form" class="input-form stack">${fields}<div class="edit-actions"><button type="button" data-action="cancel-input">Отмена</button><button type="submit" class="primary">${type==='player'?'Добавить':'Выбрать'}</button></div></form>`;
+      : `<label for="setup-number">${type==='lives'?'Стартовые жизни (1–9999)':type==='x01-total'?'Стартовый счёт (1–9999)':'Бросков за ход в «Выбивании» (1–3)'}</label><input id="setup-number" type="number" inputmode="numeric" min="1" max="${type==='throws'?3:9999}" step="1" value="${esc(inputForm.value)}" required>`;
+    return `<form id="input-form" class="input-form stack">${fields}<div class="edit-actions"><button type="button" data-action="cancel-input">Отмена</button><button type="submit" class="primary">${type==='player'?'Добавить':'Сохранить'}</button></div></form>`;
   }
   function historyHTML() {
     const history=state.history;
@@ -43,32 +43,52 @@
     if (editing) {
       const stale=editing.revision!==state.revision;
       const options=editing.mode==='sectors'&&!['skip','visit'].includes(editing.kind);
-      form=`<form id="edit-form" class="edit-form stack"><strong>Изменить результат: ${esc(editing.label)}</strong>${stale?'<p>Состояние на телевизоре изменилось. Отмените и выберите ход заново.</p>':''}${options?`<label for="edit-value">Событие</label><select id="edit-value"><option value="hit" ${editing.value==='hit'?'selected':''}>Попадание</option><option value="miss" ${editing.value==='miss'?'selected':''}>Передача хода</option></select>`:`<label for="edit-value">${editing.mode==='sectors'?'Дополнительно закрыто целей за пропущенный подход (0 — ни одной)':'Очки за ход (0–180)'}</label><input id="edit-value" type="number" inputmode="numeric" min="0" max="${editing.mode==='sectors'?22:180}" step="1" value="${esc(editing.value)}" required>`}<div class="edit-actions"><button type="button" data-action="cancel-edit">Отмена</button><button type="submit" class="primary" ${stale?'disabled':''}>Сохранить</button></div>${editing.mode==='x01'?`<button type="button" data-action="edit-bust" ${stale?'disabled':''}>Отметить перебор</button>`:''}</form>`;
+      form=`<form id="edit-form" class="edit-form stack"><strong>Изменить результат: ${esc(editing.label)}</strong>${stale?'<p>Состояние на телевизоре изменилось. Отмените и выберите ход заново.</p>':''}${options?`<label for="edit-value">Событие</label><select id="edit-value"><option value="hit" ${editing.value==='hit'?'selected':''}>Попадание</option><option value="miss" ${editing.value==='miss'?'selected':''}>Передача хода</option></select>`:`<label for="edit-value">${editing.mode==='sectors'?'Дополнительно закрыто целей за пропущенный подход (0 — ни одной)':editing.mode==='survival'?'Сектор попадания (1–20, 25 или 50)':'Очки за ход (0–180)'}</label><input id="edit-value" type="number" inputmode="numeric" min="${editing.mode==='survival'?1:0}" max="${editing.mode==='sectors'?22:editing.mode==='survival'?50:180}" step="1" value="${esc(editing.value)}" required>`}<div class="edit-actions"><button type="button" data-action="cancel-edit">Отмена</button><button type="submit" class="primary" ${stale?'disabled':''}>Сохранить</button></div>${editing.mode==='x01'?`<button type="button" data-action="edit-bust" ${stale?'disabled':''}>Отметить перебор</button>`:''}</form>`;
     }
     return `<section class="panel stack history"><h2>История результатов</h2>${skipped}${form}${history.rows.length?`<div class="history-scroll">${table}</div>`:'<p>Ходов пока нет.</p>'}</section>`;
   }
+  function modeSetupHTML(mode,d,supportsSetup) {
+    const options=mode==='x01'
+      ? `<section class="mode-setup-option"><strong>Стартовый счёт</strong><div class="mode-setup-choices">${[301,501].map(total=>button('x01-total',String(total),total,`class="${d.total===total?'selected':''}" aria-pressed="${d.total===total}"`)).join('')}${button('open-option',[301,501].includes(d.total)?'Свой счёт':'Свой · '+d.total,'x01-total',`class="${![301,501].includes(d.total)?'selected':''}" aria-pressed="${![301,501].includes(d.total)}"`)}</div></section>`
+      : mode==='survival'
+      ? supportsSetup
+        ? `<section class="mode-setup-option"><strong>Жизни на игрока</strong>${button('open-option','Изменить · '+d.lives,'lives')}</section><section class="mode-setup-option"><strong>Бросков за ход</strong><div class="mode-setup-choices">${[1,2,3].map(throws=>button('survival-throws',String(throws),throws,`class="${state.survivalThrowsPerTurn===throws?'selected':''}" aria-pressed="${state.survivalThrowsPerTurn===throws}"`)).join('')}</div></section>`
+        : '<p>Для настройки партии обновите приложение на телевизоре.</p>'
+      : '';
+    const total=mode==='survival'?d.lives:mode==='x01'?d.total:501;
+    const note=mode==='sectors'?'Дополнительных параметров нет.':mode==='survival'&&!supportsSetup?'':'Настройки запомнятся для следующих партий.';
+    return `${options}${mode==='x01'?inputFormHTML('x01-total'):mode==='survival'&&supportsSetup?inputFormHTML('lives'):''}${note?`<p class="mode-setup-note">${note}</p>`:''}<div class="mode-setup-actions">${button('cancel-mode','Отмена')}${button('remote-start-mode','Начать игру',`${mode}:${total}`,'class="primary"')}</div>`;
+  }
   function render() {
     if (!state) { content.innerHTML = '<p>Ожидаем телевизор…</p>'; return; }
-    if (state.confirmStart) {
-      content.innerHTML = `<section class="panel stack"><h1>Начать новую партию?</h1><p>Незавершённая партия на телевизоре будет заменена.</p>${button('confirm-start','Да, начать',undefined,'class="primary"')}${button('close','Отмена')}</section>`;
-    } else if (state.blocked) {
+    if (state.blocked) {
       content.innerHTML = '<p>На телевизоре открыто окно. Закройте его, чтобы продолжить.</p>';
     } else if (state.view === 'home') {
       const d = state.draft;
       const supportsSetup = Array.isArray(state.avatars);
-      const modes = [['sectors',501,'◎','По секторам'],['x01',301,'301','Быстрая партия'],['x01',501,'501','Классика']];
-      content.innerHTML = `<div class="stack setup"><h1>Новая игра</h1><h2><span class="step-number">01</span> Во что играем?</h2><div class="modes">${modes.map(([mode,total,symbol,label])=>{const selected=d.mode===mode&&(mode==='sectors'||d.total===total);return `<button class="mode-card ${selected?'selected':''}" data-action="mode" data-value="${mode}:${total}" aria-pressed="${selected}"><span class="mode-symbol">${symbol}</span><strong>${label}</strong></button>`;}).join('')}</div>
-        ${supportsSetup?button('open-total',`Свой стартовый счёт${d.mode==='x01'&&![301,501].includes(d.total)?': '+d.total:''}`)+inputFormHTML('total'):'<p>Для добавления игроков и своего счёта обновите приложение на телевизоре.</p>'}
-        <h2><span class="step-number">02</span> Кто у мишени?</h2><section class="panel stack"><div class="roster-heading">В игре · ${d.players.length}</div><div class="list">${d.players.map((p,i)=>`<div class="row"><span class="player-name"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span>${esc(p.name)}</span></span>${button('remove-draft','×',i,`aria-label="Убрать ${esc(p.name)} из игры" ${d.players.length===1?'disabled':''}`)}</div>`).join('')}</div>
-        ${state.available.length?`<h3>Добавить с телевизора</h3><div class="list">${state.available.map(p=>`<div class="row"><span class="player-name"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span>${esc(p.name)}</span></span>${button('select-saved','＋',p.id,`aria-label="Добавить ${esc(p.name)}"`)}</div>`).join('')}</div>`:''}
-        ${supportsSetup?button('open-player','＋ Новый игрок')+inputFormHTML('player'):''}
-        ${button('start','Начать игру ↗',undefined,'class="primary"')}${state.hasGame?button('resume','Продолжить текущую партию'):''}</section></div>`;
+      const knockoutIcon = '<img class="knockout-mode-icon" src="/assets/knockout-pins.png?v=2" alt="" aria-hidden="true">';
+      const sectorIcon = '<img class="sector-mode-icon" src="/assets/sector-stack.png?v=1" alt="" aria-hidden="true">';
+      const x01Icon = '<img class="x01-mode-icon" src="/assets/x01-logo.png?v=3" alt="" aria-hidden="true">';
+      const modes = [['survival',d.lives,knockoutIcon,'Выбивание'],['sectors',501,sectorIcon,'По секторам'],['x01',d.total,x01Icon,'X01']];
+      if(modeSetup){
+        const label=modes.find(([mode])=>mode===modeSetup)?.[3]||'Новая игра';
+        content.innerHTML=`<div class="mode-setup-backdrop"><section class="panel stack mode-setup-dialog" role="dialog" aria-modal="true" aria-labelledby="mode-setup-title"><h1 id="mode-setup-title">${label}</h1>${modeSetupHTML(modeSetup,d,supportsSetup)}</section></div>`;
+      }else{
+        content.innerHTML = `<div class="stack setup"><h1>Новая игра</h1><h2><span class="step-number">01</span> Во что играем?</h2><div class="modes">${modes.map(([mode,total,symbol,label])=>`<button class="mode-card" data-action="open-mode-setup" data-value="${mode}" aria-label="Настроить и начать: ${label}"><span class="mode-symbol">${symbol}</span><strong>${label}${mode==='x01'?' · '+total:''}</strong></button>`).join('')}</div>
+          <h2><span class="step-number">02</span> Кто у мишени?</h2><section class="panel stack"><div class="roster-heading">В игре · ${d.players.length}</div><div class="list">${d.players.map((p,i)=>`<div class="row"><span class="player-name"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span>${esc(p.name)}</span></span>${button('remove-draft','×',i,`aria-label="Убрать ${esc(p.name)} из игры" ${d.players.length===1?'disabled':''}`)}</div>`).join('')}</div>
+          ${state.available.length?`<h3>Добавить с телевизора</h3><div class="list">${state.available.map(p=>`<div class="row"><span class="player-name"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span>${esc(p.name)}</span></span>${button('select-saved','＋',p.id,`aria-label="Добавить ${esc(p.name)}"`)}</div>`).join('')}</div>`:''}
+          ${supportsSetup?button('open-player','＋ Новый игрок')+inputFormHTML('player'):''}
+          ${state.hasGame?button('resume','Продолжить текущую партию'):''}</section></div>`;
+      }
     } else if (state.view === 'game') {
       const visitActions = `<div class="visit-actions">${button('skip','. Пропуск',undefined,'class="quiet-button"')}${button('undo','Отменить ход',undefined,`class="quiet-button" ${state.canUndo?'':'disabled'}`)}</div>`;
       if (state.finished) {
         content.innerHTML = `<section class="panel stack"><h1>Партия завершена</h1><p>${esc(state.finished)}${(state.skipped||[]).length?' Результат предварительный до заполнения пропусков.':''}</p>${state.canContinue?button('continue-round','Доиграть до конца',undefined,'class="primary"'):''}${state.canUndo?button('undo','Отменить ход'):''}${button('home','К выбору игры')}</section>`;
       } else if (state.mode === 'x01') {
         content.innerHTML = `<div class="panel stack controller"><div class="hint"><span>Ход · ${esc(state.active)}</span><span>Остаток · ${esc(state.remaining)}</span><strong>${esc(state.hint)}</strong><small>${esc(state.finishMode)}</small></div><div class="controller-heading"><strong>Ход: ${esc(state.active)}</strong><span>3 дротика</span></div><div class="score"><span>Очки<br>за ход</span><strong>${esc(state.buffer || '—')}</strong></div><div class="keypad">${['1','2','3','4','5','6','7','8','9','plus','0','delete'].map(v=>button('digit',v==='plus'?'+':v==='delete'?'⌫':v,v,v==='delete'?'aria-label="Удалить последнюю цифру"':'')).join('')}</div>${button('submit','Записать ход →',undefined,'class="primary"')}${visitActions}${button('home','← К выбору игры',undefined,'class="quiet-button"')}</div>`;
+      } else if (state.mode === 'survival') {
+        const hitEffect = state.buffer === '25' ? '−1 всем соперникам' : state.buffer === '50' ? '−2 всем соперникам' : `×${state.multiplier}`;
+        content.innerHTML = `<div class="panel stack controller"><div class="controller-heading"><strong>Ход: ${esc(state.active)}</strong><span>Бросок ${state.throwNumber} из ${state.throwsPerTurn} · выбито: ${esc(state.pointsOut)}</span></div><div class="hint"><span>Ваш сектор · жизней</span><strong>${esc(state.target)} · ${esc(state.remaining)}</strong></div><div class="score"><span>Сектор попадания · ${esc(hitEffect)}</span><strong>${esc(state.buffer || '—')}</strong></div><div class="keypad">${['1','2','3','4','5','6','7','8','9','multiply','0','delete'].map(v=>button(v==='multiply'?'multiply':'digit',v==='multiply'?'× Умножить':v==='delete'?'⌫':v,v,v==='delete'?'aria-label="Удалить последнюю цифру"':v==='multiply'?`aria-label="Умножить, сейчас ×${state.multiplier}"`:'')).join('')}</div>${button('submit','Записать попадание →',undefined,'class="primary"')}${visitActions}${button('home','← К выбору игры',undefined,'class="quiet-button"')}</div>`;
       } else {
         content.innerHTML = `<div class="panel stack controller"><div class="controller-heading"><strong>Ход: ${esc(state.active)}</strong><span>По секторам</span></div><div class="hint"><span>Ваша цель</span><strong>Цель: ${esc(state.target)}</strong></div>${button('hit','✓ Попал!',undefined,'class="primary"')}${button('sector-miss','Передать ход →')}${visitActions}${button('home','← К выбору игры',undefined,'class="quiet-button"')}</div>`;
       }
@@ -126,6 +146,10 @@
   content.addEventListener('click', event => {
     const b = event.target.closest('button[data-action]');
     if (!b || b.disabled || pending || !state || socket.readyState !== WebSocket.OPEN) return;
+    if (b.dataset.action === 'open-mode-setup' && b.dataset.value === 'sectors') { send('remote-start-mode','sectors:501');return; }
+    if (b.dataset.action === 'open-mode-setup') { modeSetup=b.dataset.value;inputForm=null;render();content.querySelector('.mode-setup-dialog [data-action]')?.focus();return; }
+    if (b.dataset.action === 'cancel-mode') { const previous=modeSetup;modeSetup=null;inputForm=null;render();content.querySelector(`[data-action="open-mode-setup"][data-value="${previous}"]`)?.focus();return; }
+    if (b.dataset.action === 'remote-start-mode') { modeSetup=null;inputForm=null;send('remote-start-mode',b.dataset.value);return; }
     if (b.dataset.action === 'edit-turn') {
       const index=Number(b.dataset.value),history=state.history;
       const turn=history.mode==='x01'?history.rows.flatMap(row=>row.cells).find(t=>t&&t.index===index):history.rows.find(t=>t.index===index);
@@ -141,8 +165,14 @@
     if (b.dataset.action === 'open-total') {
       inputForm={type:'total',view:state.view,total:String(state.draft.total)};render();document.getElementById('custom-total').focus();return;
     }
+    if (b.dataset.action === 'open-option') {
+      const type=b.dataset.value;
+      inputForm={type,view:state.view,value:String(type==='lives'?state.draft.lives:type==='x01-total'?state.draft.total:state.survivalThrowsPerTurn)};
+      render();document.getElementById('setup-number').focus();return;
+    }
     if (b.dataset.action === 'cancel-input') { inputForm=null;render();return; }
     if (b.dataset.action === 'choose-avatar') { inputForm.avatar=b.dataset.value;render();return; }
+    if (b.dataset.action === 'x01-total') { inputForm=null;send(b.dataset.action,b.dataset.value);return; }
     if (b.dataset.action === 'home' && state.buffer && !confirm('Несохранённый ввод будет очищен. Вернуться к выбору игры?')) return;
     send(b.dataset.action,b.dataset.value);
   });
@@ -150,6 +180,7 @@
     if(editing&&event.target.id==='edit-value')editing.value=event.target.value;
     if(inputForm&&event.target.id==='new-player-name')inputForm.name=event.target.value;
     if(inputForm&&event.target.id==='custom-total')inputForm.total=event.target.value;
+    if(inputForm&&event.target.id==='setup-number')inputForm.value=event.target.value;
   });
   content.addEventListener('change',event=>{if(editing&&event.target.id==='edit-value')editing.value=event.target.value;});
   content.addEventListener('submit',event=>{
@@ -162,7 +193,7 @@
       if(!inputForm||pending||!state||socket.readyState!==WebSocket.OPEN)return;
       pendingForm={type:inputForm.type,view:state.view,count:state.view==='home'?state.draft.players.length:state.history.players.length};
       if(inputForm.type==='player') send('add-player',{name:inputForm.name,avatar:inputForm.avatar});
-      else send('custom-total',inputForm.total);
+      else send(inputForm.type==='lives'?'custom-lives':inputForm.type==='x01-total'?'custom-total':'survival-throws',inputForm.value);
     }
   });
   if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) {

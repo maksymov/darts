@@ -9,10 +9,13 @@ const playerCode = source.slice(source.indexOf('  function rememberPlayer('), so
 function fixture() {
   const context = {
     G: {AVATARS:['🎯','🦊']},
-    view:'home', game:null, draft:{mode:'x01',total:501,players:[]},
+    view:'home', game:null, draft:{mode:'x01',total:501,lives:10,players:[]},
     savedPlayers:[], playerIdSequence:0, remoteError:'', revision:1, finished:false,
     isDefaultName:name => /^Игрок \d+$/i.test(name.trim()),
-    render() {}, persist:() => true, handleAction() { throw new Error('Unexpected action'); }
+    x01StartTotalKey:'x01-start',survivalLivesKey:'survival-lives',
+    survivalThrowsKey:'survival-throws',survivalThrowsPerTurn:3,
+    storage:{setItem(key,value){context.savedSetting=[key,value];return true;}},
+    render() {}, persist:() => true, handleAction({dataset}) { context.handled=dataset; }
   };
   context.newSavedPlayer = p => {
     const saved = {id:'s' + context.playerIdSequence++, name:p.name, avatar:p.avatar};
@@ -23,14 +26,18 @@ function fixture() {
     if (context.failStorage) context.remoteError = 'Не удалось сохранить список игроков.';
     return !context.failStorage;
   };
+  context.randomSurvivalSector = players => {
+    const assigned = new Set(players.map(player=>player.sector));
+    return Array.from({length:20},(_,i)=>i+1).find(sector=>!assigned.has(sector)) || 1;
+  };
   context.remoteState = () => ({
-    revision:context.revision, blocked:false, confirmStart:false, available:[],
+    revision:context.revision, blocked:false, available:[],
     finished:context.finished, canContinue:false
   });
   context.remoteSend = result => { context.result = result; };
   vm.runInNewContext(commandCode + playerCode, context);
-  context.send = (action, value, revision=context.revision) => {
-    context.remoteCommand({action,value,revision});
+  context.send = (action, value, revision=context.revision, index) => {
+    context.remoteCommand({action,value,revision,index});
     return context.result.error;
   };
   return context;
@@ -48,6 +55,21 @@ for (const value of ['1','9999','777']) {
 assert.ok(app.send('custom-total', '301', 0));
 assert.equal(app.draft.total, 777);
 
+assert.equal(app.send('mode','x01:301'),'');
+assert.equal(app.handled.action,'remote-start-mode');
+assert.equal(app.handled.value,'x01');
+assert.equal(app.handled.total,'301');
+assert.equal(app.send('x01-total','301'),'');
+assert.deepEqual(app.savedSetting,['x01-start','301']);
+assert.equal(app.send('custom-lives','16'),'');
+assert.equal(app.draft.lives,16);
+assert.deepEqual(app.savedSetting,['survival-lives','16']);
+assert.equal(app.send('remote-start-mode','survival:16'),'');
+assert.equal(app.handled.action,'remote-start-mode');
+assert.equal(app.handled.value,'survival');
+assert.ok(app.send('survival-throws','4'));
+assert.equal(app.send('survival-throws','2'),'');
+assert.equal(app.survivalThrowsPerTurn,2);
 for (const value of [null,{name:' ',avatar:'🎯'},{name:'x'.repeat(25),avatar:'🎯'},{name:'Аня',avatar:'invalid'}]) {
   assert.ok(app.send('add-player', value));
   assert.equal(app.draft.players.length, 0);

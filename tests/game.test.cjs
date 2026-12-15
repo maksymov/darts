@@ -148,6 +148,73 @@ function run() {
     G.record(g,0,'hit');assert.equal(G.SECTORS[G.standings(g)[0].progress],50);G.record(g,0,'hit');assert.ok(G.winner(g));
     G.undo(g);assert.equal(G.winner(g),null);assert.equal(G.standings(g)[0].progress,21);
   });
+  check('Survival assigns sectors and applies single, double and triple damage',()=>{
+    const g=G.create('survival',5,[...players,{name:'Вера'}],{throwsPerTurn:1});
+    assert.ok(g.players.every(p=>Number.isInteger(p.sector)&&p.sector>=1&&p.sector<=20));
+    assert.equal(new Set(g.players.map(p=>p.sector)).size,g.players.length);
+    g.players.forEach((p,i)=>{p.sector=i+1;});
+    G.record(g,2,'hit',2);assert.equal(G.standings(g)[1].remaining,3);assert.equal(G.standings(g)[0].pointsOut,2);
+    G.record(g,2,'hit',2);assert.equal(G.standings(g)[1].remaining,1);assert.equal(G.standings(g)[1].pointsOut,0);
+    G.record(g,2,'hit',3);assert.equal(G.standings(g)[1].remaining,0);assert.equal(G.standings(g)[2].pointsOut,1);
+    assert.equal(G.standings(g)[2].eliminated,1);assert.equal(G.winner(g),null);
+    G.record(g,3,'hit',3);G.skipPlayer(g);G.record(g,3,'hit',2);
+    assert.equal(G.winner(g).id,'p0');assert.ok(G.finished(g));
+    assert.equal(G.standings(g)[0].eliminated,1);assert.deepEqual(G.finishPositions(g),{p0:1,p1:3,p2:2});
+    assert.ok(G.valid(JSON.parse(JSON.stringify(g))));
+  });
+  check('Survival bull hits damage every other player by fixed amounts',()=>{
+    const g=G.create('survival',5,[...players,{name:'Вера'},{name:'Глеб'}],{throwsPerTurn:1});
+    g.players.forEach((player,index)=>{player.sector=index+1;});
+    G.record(g,25,'hit',3);
+    let rows=G.standings(g);
+    assert.deepEqual(rows.map(player=>player.remaining),[5,4,4,4]);
+    assert.equal(rows[0].pointsOut,3);assert.equal(g.turns[0].multiplier,1);
+    assert.ok(G.valid(JSON.parse(JSON.stringify(g))));
+    G.undo(g);assert.deepEqual(G.standings(g).map(player=>player.remaining),[5,5,5,5]);
+    G.record(g,50,'hit',2);
+    rows=G.standings(g);
+    assert.deepEqual(rows.map(player=>player.remaining),[5,3,3,3]);
+    assert.equal(rows[0].pointsOut,6);assert.equal(g.turns[0].multiplier,1);
+    G.edit(g,0,25,'hit');
+    assert.deepEqual(G.standings(g).map(player=>player.remaining),[5,4,4,4]);
+    assert.equal(G.valid({...g,turns:[{playerId:'p0',score:49,kind:'hit',multiplier:1}]}),false);
+    const elimination=G.create('survival',1,[...players,{name:'Вера'},{name:'Глеб'}],{throwsPerTurn:1});
+    elimination.players.forEach((player,index)=>{player.sector=index+1;});
+    G.record(elimination,50,'hit',3);
+    rows=G.standings(elimination);
+    assert.deepEqual(rows.map(player=>player.remaining),[1,0,0,0]);
+    assert.equal(rows[0].pointsOut,3);assert.equal(rows[0].eliminated,3);
+    assert.equal(G.winner(elimination).id,'p0');
+  });
+  check('Survival winner, overkill, edit and undo are replayed from the turn history',()=>{
+    const g=G.create('survival',3,players,{throwsPerTurn:1});g.players[0].sector=1;g.players[1].sector=2;
+    G.record(g,2,'hit',3);assert.equal(G.winner(g).id,'p0');assert.equal(G.standings(g)[0].pointsOut,3);
+    assert.equal(G.standings(g)[0].eliminated,1);
+    G.edit(g,0,3,'hit');assert.equal(G.winner(g),null);assert.equal(G.standings(g)[0].remaining,3);assert.equal(g.activeId,'p1');
+    G.edit(g,0,2,'hit');assert.equal(G.winner(g).id,'p0');
+    G.undo(g);assert.equal(G.winner(g),null);assert.equal(g.activeId,'p0');assert.equal(G.standings(g)[1].remaining,3);
+  });
+  check('Survival rejects invalid sectors and multipliers without changing the turn',()=>{
+    const g=G.create('survival',10,players);
+    for(const [sector,multiplier] of [[0,1],[21,1],[1,0],[1,4],[1,1.5]])assert.throws(()=>G.record(g,sector,'hit',multiplier));
+    assert.equal(g.turns.length,0);assert.ok(G.valid(JSON.parse(JSON.stringify(g))));
+    assert.equal(G.valid({...g,turns:[{playerId:'p0',score:1,kind:'hit',multiplier:0}]}),false);
+  });
+  check('Survival gives each player three throws by default and supports a configurable visit',()=>{
+    const g=G.create('survival',5,players);
+    g.players[0].sector=1;g.players[1].sector=2;
+    assert.equal(g.throwsPerTurn,3);
+    G.record(g,20,'hit');G.record(g,20,'hit');assert.equal(g.activeId,'p0');
+    G.record(g,20,'hit');assert.equal(g.activeId,'p1');
+    G.undo(g);assert.equal(g.activeId,'p0');assert.equal(G.standings(g)[0].visits,2);
+    const custom=G.create('survival',5,players,{throwsPerTurn:2});
+    G.record(custom,20,'hit');assert.equal(custom.activeId,'p0');
+    G.skipPlayer(custom);assert.equal(custom.activeId,'p1');
+    assert.ok(G.valid(JSON.parse(JSON.stringify(custom))));
+    const manual=G.create('survival',5,[{...players[0],sector:7},{...players[1],sector:9}]);
+    assert.deepEqual(manual.players.map(p=>p.sector),[7,9]);
+    assert.equal('throwsPerTurn' in G.create('x01',501,players),false);
+  });
   function legacy(data){return {getItem:key=>data[key]===undefined?null:typeof data[key]==='string'?data[key]:JSON.stringify(data[key])};}
   check('Migration preserves a partly entered legacy round and its next player',()=>{
     const g=G.migrate(legacy({curr_game:'501',total_score:'501',players,circles:[[100,60],[140,0]]}));

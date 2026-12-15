@@ -12,6 +12,14 @@
 .name-keyboard [data-action=alphabet]{grid-column:span 1}
 .name-keyboard[lang=en] [data-value=delete]{grid-column:span 1}
 @media(max-width:900px){.site-header{flex-wrap:wrap}}
+.survival-stats{font-size:11px;flex-wrap:wrap}
+.survival-stats span{white-space:nowrap}
+.player-card.eliminated{opacity:.25}
+.eliminated .remaining{color:var(--danger)}
+.survival-life-label{margin-top:5px!important}
+.hit-multiplier{font-size:20px!important;color:var(--accent)!important;font-weight:700;text-align:center}
+.survival-controller .sector-target{margin:4px 0 14px}
+.survival-controller .keypad .small-key{font-size:12px}
 
 .mobile-menu-label{display:none}
 @media(max-width:900px){.mobile-menu-label{display:inline}}
@@ -593,7 +601,7 @@
   .tv .header-actions .icon-button{width:36px;min-width:36px;height:36px;min-height:36px;padding:4px;font-size:18px}
   .mode-grid{grid-template-columns:minmax(0,1fr);gap:8px}
   .tv .mode-card{min-height:72px;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;padding:12px 30px 12px 12px}
-  .tv .mode-card .mode-symbol{flex:0 0 52px;text-align:center}
+  .tv .mode-card .mode-symbol{flex:0 0 72px;text-align:center}
   .tv .mode-card strong{margin-top:0;font-size:16px}
   .tv .mode-card small{margin-top:3px;font-size:12px}
 }
@@ -665,6 +673,21 @@
   .version-dialog .dialog-actions{position:static;margin-top:8px;padding:0}
   .version-dialog .dialog-actions button,.version-dialog .submit-score{min-height:40px;padding:7px 10px}
 }
+.mode-setup-backdrop{align-items:flex-start;overflow:visible;padding:clamp(12px,4vh,24px)}
+.tv .mode-setup-dialog{max-height:none;overflow:visible}
+.mode-setup-dialog .dialog-header{margin-bottom:14px}
+.tv .mode-setup-dialog{padding:18px}
+.tv .mode-setup-dialog button{min-height:44px;padding:8px 12px}
+.mode-setup-options{display:grid;gap:14px}
+.mode-setup-option{display:grid;gap:8px}
+.mode-setup-option>strong{font-size:14px}
+.mode-setup-option>button{width:100%;text-align:left}
+.mode-setup-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mode-setup-choices-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mode-setup-choices button{min-height:44px}
+.mode-setup-choices button.selected{border-color:var(--accent);color:var(--accent);background:var(--raised)}
+.mode-setup-note{margin:0!important}
+.mode-setup-dialog .dialog-actions{position:static;margin-top:16px;padding:0}
 @media(max-height:500px) and (min-width:500px){
   .help-footer{display:flex;align-items:center;gap:12px;margin-top:8px}
   .help-footer .help-actions{flex:1;min-width:0;margin:0}
@@ -790,6 +813,48 @@
   .score-icon-picker-grid button{min-height:30px;font-size:16px}
 }
 
+.setup-preferences{display:grid;gap:8px;margin-top:12px}
+.setup-option{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 11px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:13px}
+.setup-option>div{display:flex;gap:6px}
+.setup-option button{min-height:38px;padding:7px 12px;font-size:13px}
+.setup-option button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.roster-heading span{font-size:11px;color:var(--muted);font-weight:400}
+.setup-note{margin-top:14px;color:var(--muted);font-size:12px}
+.mode-symbol .sector-mode-icon,.mode-symbol .knockout-mode-icon{display:block;width:48px;height:48px;object-fit:contain}
+.mode-symbol .x01-mode-icon{display:block;width:72px;height:36px;object-fit:contain}
+.survival-sector-list{display:grid;gap:8px}
+.survival-sector-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:12px}
+.survival-sector-row>span{display:flex;align-items:center;gap:10px;min-width:0}
+.survival-sector-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.survival-sector-row input{width:88px;max-width:88px;min-height:44px;padding:8px;text-align:center}
+.survival-sector-row input.invalid-sector{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.survival-sector-error{min-height:1.5em;color:var(--danger)!important}
+.survival-sectors-dialog{max-height:none;overflow:visible}
+.modal-backdrop.survival-sectors-backdrop{align-items:flex-start;overflow:visible}
+.modal-backdrop.release-welcome-backdrop{padding:12px}
+.release-welcome-dialog{display:flex;flex-direction:column;max-height:calc(100dvh - 24px);overflow:hidden;padding:clamp(16px,3vh,28px)}
+.release-welcome-dialog .dialog-header{position:static;flex:none;margin-bottom:clamp(8px,2vh,18px)}
+.release-welcome-dialog .dialog-header h2{font-size:clamp(19px,3vh,26px);line-height:1.2}
+.release-welcome-dialog #dialog-content{display:flex;flex:1;min-height:0}
+.release-welcome-page{display:flex;flex:1;flex-direction:column;justify-content:space-between;gap:clamp(12px,3vh,28px);min-height:0}
+.release-welcome-dialog .release-welcome-page p{margin:0;color:var(--ink);font-size:clamp(16px,2.4vh,21px);line-height:1.45}
+.release-welcome-dialog .welcome-page-count{color:var(--muted);font-size:13px}
+.release-welcome-dialog .dialog-actions{position:static;flex:none;margin-top:auto;padding:0}
+.release-welcome-dialog .dialog-actions button{min-height:46px}
+@media(max-width:600px){
+  .setup-option{font-size:12px}
+  .setup-option button{padding:6px 9px}
+}
+@media(max-height:360px){
+  .release-welcome-dialog{padding:10px 14px}
+  .release-welcome-dialog .dialog-header{margin-bottom:5px}
+  .release-welcome-dialog .dialog-header h2{font-size:18px}
+  .release-welcome-dialog .release-welcome-page{gap:6px}
+  .release-welcome-dialog .release-welcome-page p{font-size:14px;line-height:1.3}
+  .release-welcome-dialog .dialog-actions{margin-top:4px}
+  .release-welcome-dialog .dialog-actions button{min-height:36px;padding:5px 8px}
+}
+
 .help-page{width:100%;max-width:980px;margin:0 auto}
 .help-page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:24px}
 .help-page-heading .eyebrow{margin-bottom:8px}
@@ -855,3 +920,5 @@
 }
 .remote-qr{display:block;width:min(280px,80vw);height:auto;margin:16px auto;background:#fff;padding:8px}
 .skip-key span{font-size:inherit}
+.header-actions .icon-button{display:grid;place-items:center}
+.header-actions .icon-button svg{width:22px;height:22px}

@@ -6,6 +6,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const SECTORS = Array.from({ length: 20 }, (_, i) => i + 1).concat([25, 50]);
+  const SURVIVAL_SECTORS = Array.from({ length: 20 }, (_, i) => i + 1);
   const AVATARS = ['🎯', '⚡', '🦊', '🐻', '🚀', '🫎', '🐼', '🔥'];
   const CHECKOUT_TARGETS = [
     ...Array.from({ length: 20 }, (_, i) => 20 - i).map(n => ({ score:n * 3, label:'T' + n, type:'triple', sector:n, rank:20 - n })),
@@ -52,14 +53,59 @@
     }
     return null;
   }
-  function create(mode, total, names) {
+  function create(mode, total, names, options) {
+    const sectors = SURVIVAL_SECTORS.slice();
+    for (let i = sectors.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [sectors[i], sectors[j]] = [sectors[j], sectors[i]];
+    }
+    const assigned = new Set();
     return {
-      version: 2, mode, total: Number(total),
-      players: names.map((p, i) => ({ id: 'p' + i, name: p.name || 'Игрок ' + (i + 1), avatar: AVATARS.includes(p.avatar) ? p.avatar : AVATARS[i % AVATARS.length], start: 0 })),
+      version: 2, mode, total: Number(total), ...(mode === 'survival' ? { throwsPerTurn: Number.isInteger(options?.throwsPerTurn) && options.throwsPerTurn >= 1 && options.throwsPerTurn <= 3 ? options.throwsPerTurn : 3 } : {}),
+      players: names.map((p, i) => {
+        let sector = p.sector;
+        if (mode === 'survival' && (!Number.isInteger(sector) || sector < 1 || sector > 20 || assigned.has(sector))) {
+          sector = sectors.find(candidate => !assigned.has(candidate)) || sectors[i % sectors.length];
+        }
+        if (mode === 'survival') assigned.add(sector);
+        return { id: 'p' + i, name: p.name || 'Игрок ' + (i + 1), avatar: AVATARS.includes(p.avatar) ? p.avatar : AVATARS[i % AVATARS.length], start: 0, ...(mode === 'survival' ? { sector } : {}) };
+      }),
       activeId: 'p0', turns: [], winnerId: null, finishTurnIndex: null, finishOrder: [], finishQueue: [], finishingRound: false, createdAt: Date.now()
     };
   }
+  function applySurvivalHit(rows, thrower, score, multiplier, turnIndex) {
+    const targets = score === 25 || score === 50
+      ? rows.filter(row => row.id !== thrower.id && row.remaining > 0)
+      : [rows.find(row => row.sector === score && row.remaining > 0)];
+    const damagePerTarget = score === 25 ? 1 : score === 50 ? 2 : multiplier || 1;
+    let hit = false;
+    for (const target of targets) {
+      if (!target) continue;
+      hit = true;
+      const damage = Math.min(target.remaining, damagePerTarget);
+      target.remaining -= damage;
+      target.last = `−${damage}`;
+      if (target.id !== thrower.id) {
+        thrower.pointsOut += damage;
+        if (target.remaining === 0) thrower.eliminated++;
+      }
+      if (target.remaining === 0) target.eliminatedAt = turnIndex;
+    }
+    if (!hit) thrower.last = 'Промах';
+  }
+  function survivalRows(game) {
+    const rows = game.players.map(p => ({ ...p, remaining: game.total, pointsOut: 0, eliminated: 0, visits: 0, last: null, eliminatedAt: null }));
+    for (let i = 0; i < game.turns.length; i++) {
+      const turn = game.turns[i], thrower = rows.find(row => row.id === turn.playerId);
+      if (!thrower) continue;
+      thrower.visits++;
+      if (turn.kind === 'skip') { thrower.last = 'Пропуск'; continue; }
+      applySurvivalHit(rows, thrower, turn.score, turn.multiplier || 1, i);
+    }
+    return rows;
+  }
   function standings(game) {
+    if (game.mode === 'survival') return survivalRows(game);
     const rows = game.players.map(p => ({ ...p, remaining: game.total, progress: p.start || 0, visits: 0, last: null, best: null }));
     for (const turn of game.turns) {
       const p = rows.find(row => row.id === turn.playerId);
@@ -82,6 +128,18 @@
     return rows;
   }
   function findWinner(game) {
+    if (game.mode === 'survival') {
+      const rows = game.players.map(p => ({ id: p.id, sector: p.sector, remaining: game.total, visits: 0, pointsOut: 0, eliminated: 0 }));
+      for (let i = 0; i < game.turns.length; i++) {
+        const turn = game.turns[i], thrower = rows.find(row => row.id === turn.playerId);
+        if (!thrower) continue;
+        thrower.visits++;
+        if (turn.kind !== 'skip') applySurvivalHit(rows, thrower, turn.score, turn.multiplier || 1, i);
+        const survivors = rows.filter(row => row.remaining > 0);
+        if (survivors.length === 1) return { id: survivors[0].id, turnIndex: i, visits: thrower.visits };
+      }
+      return null;
+    }
     const rows = game.players.map(p => ({ id:p.id, remaining:game.total, progress:p.start || 0, visits:0 }));
     for (let i = 0; i < game.turns.length; i++) {
       const turn = game.turns[i], row = rows.find(p => p.id === turn.playerId);
@@ -125,6 +183,14 @@
     return Object.fromEntries([...rows].filter(([, row]) => row.round !== null).map(([id, row]) => [id, row.round]));
   }
   function finishPositions(game) {
+    if (game.mode === 'survival') {
+      const rows = standings(game);
+      const ordered = rows.slice().sort((a, b) => {
+        if (a.remaining !== b.remaining) return b.remaining - a.remaining;
+        return (b.eliminatedAt ?? -1) - (a.eliminatedAt ?? -1);
+      });
+      return Object.fromEntries(ordered.map((row, index) => [row.id, index + 1]));
+    }
     const rounds = finishRounds(game);
     const completed = game.players.filter(p => rounds[p.id] !== undefined).sort((a, b) => rounds[a.id] - rounds[b.id]);
     const positions = {};
@@ -139,6 +205,7 @@
   function winners(game) {
     const first = winner(game);
     if (!first) return [];
+    if (game.mode === 'survival') return [first];
     const rounds = finishRounds(game), firstRound = rounds[first.id];
     if (firstRound === undefined) return [first];
     return game.players.filter(p => rounds[p.id] === firstRound);
@@ -170,12 +237,36 @@
     const rows = standings(game);
     game.finishQueue = game.finishOrder.filter(id => !isFinishedPlayer(game, rows.find(row => row.id === id)));
   }
+  function survivalNextPlayer(game) {
+    const last = game.turns[game.turns.length - 1];
+    if (!last) return game.players[0]?.id || game.activeId;
+    const rows = standings(game), lastPlayer = game.players.find(p => p.id === last.playerId);
+    const lastRow = rows.find(row => row.id === last.playerId);
+    let throwCount = 0;
+    for (let i = game.turns.length - 1; i >= 0 && game.turns[i].playerId === last.playerId; i--) {
+      if (game.turns[i].kind !== 'skip') throwCount++;
+    }
+    if (last.kind !== 'skip' && lastRow?.remaining > 0 && throwCount < (game.throwsPerTurn || 1)) return last.playerId;
+    const index = game.players.indexOf(lastPlayer);
+    const next = Array.from({length:game.players.length},(_,step)=>game.players[(index+step+1)%game.players.length])
+      .find(player=>rows.some(row=>row.id===player.id&&row.remaining>0));
+    return next?.id || last.playerId;
+  }
   function reconcileFinish(game) {
     const found = findWinner(game);
     const previousWinner = game.winnerId, previousFinishIndex = game.finishTurnIndex;
     const previousQueue = pendingFinish(game);
     const wasFinishing = game.finishingRound;
     clearFinish(game);
+    if (game.mode === 'survival') {
+      if (found) {
+        game.winnerId = found.id;
+        game.finishTurnIndex = found.turnIndex;
+        return;
+      }
+      if (game.turns.length) game.activeId = survivalNextPlayer(game);
+      return;
+    }
     if (!found) return;
     prepareFinish(game, found);
     const continuing = wasFinishing && previousWinner === found.id && previousFinishIndex === found.turnIndex;
@@ -197,17 +288,29 @@
     }
     return record(game, 0, 'skip');
   }
-  function record(game, score, kind) {
+  function record(game, score, kind, multiplier) {
     const currentWinner = winner(game);
     const finishQueue = pendingFinish(game);
     const finishingRound = !!currentWinner && finishQueue.length > 0 && game.finishingRound;
+    const hitMultiplier = multiplier === undefined ? 1 : multiplier;
     if (currentWinner && !finishingRound) throw new Error('Партия уже завершена.');
     if (finishingRound && game.activeId !== finishQueue[0]) throw new Error('Сейчас ходит другой игрок.');
     if (!game.players.some(p => p.id === game.activeId)) throw new Error('Выберите игрока.');
     if (game.mode === 'x01' && (!Number.isInteger(score) || score < 0 || score > 180)) throw new Error('Введите целое число от 0 до 180.');
+    if (game.mode === 'survival' && game.players.length < 2) throw new Error('Для игры на выбывание нужны хотя бы два игрока.');
+    if (game.mode === 'survival' && (kind === 'skip' ? score !== 0 : kind !== 'hit' || !Number.isInteger(score) || !(score >= 1 && score <= 20 || score === 25 || score === 50) || ![1, 2, 3].includes(hitMultiplier))) throw new Error('Введите сектор от 1 до 20, 25 или 50 и множитель от 1 до 3.');
+    if (game.mode === 'survival' && standings(game).find(row => row.id === game.activeId).remaining === 0) throw new Error('Выбывший игрок больше не ходит.');
     const playerId = game.activeId;
-    game.turns.push({ playerId, score: score || 0, kind: kind || 'score' });
+    game.turns.push({ playerId, score: score || 0, kind: kind || 'score', ...(game.mode === 'survival' && kind !== 'skip' ? { multiplier: score === 25 || score === 50 ? 1 : hitMultiplier } : {}) });
     const index = game.players.findIndex(p => p.id === playerId);
+    if (game.mode === 'survival') {
+      const alive = standings(game).filter(row => row.remaining > 0);
+      const nextPlayer = survivalNextPlayer(game);
+      if (alive.some(row => row.id === nextPlayer)) game.activeId = nextPlayer;
+      const found = findWinner(game);
+      if (found) { game.winnerId = found.id; game.finishTurnIndex = found.turnIndex; }
+      return game;
+    }
     if (game.mode !== 'sectors' || kind !== 'hit') game.activeId = game.players[(index + 1) % game.players.length].id;
     if (finishingRound) {
       const row = standings(game).find(p => p.id === playerId);
@@ -237,6 +340,12 @@
   }
   function edit(game, index, score, kind) {
     if (!game.turns[index]) throw new Error('Ход не найден.');
+    if (game.mode === 'survival') {
+      if (!['skip', 'hit'].includes(kind) || kind === 'skip' && score !== 0 || kind === 'hit' && (!Number.isInteger(score) || !(score >= 1 && score <= 20 || score === 25 || score === 50))) throw new Error('Введите сектор от 1 до 20, 25 или 50.');
+      game.turns[index] = { ...game.turns[index], score, kind, ...(kind === 'hit' && (score === 25 || score === 50) ? { multiplier: 1 } : {}) };
+      reconcileFinish(game);
+      return game;
+    }
     if (!Number.isInteger(score) || score < 0 || score > 180) throw new Error('Введите целое число от 0 до 180.');
     if (kind === 'visit') {
       if (game.mode !== 'sectors' || !['skip','visit'].includes(game.turns[index].kind)) throw new Error('Это не пропущенный подход.');
@@ -279,9 +388,12 @@
     } catch (_) { return null; }
   }
   function valid(game) {
-    return game && game.version === 2 && ['x01', 'sectors'].includes(game.mode) && Number.isInteger(game.total) && game.total > 0 &&
+    return game && game.version === 2 && ['x01', 'sectors', 'survival'].includes(game.mode) && Number.isInteger(game.total) && game.total > 0 &&
       Array.isArray(game.players) && game.players.length > 0 && game.players.every(p => p && typeof p.id === 'string' && typeof p.name === 'string') &&
+      (game.mode !== 'survival' || game.players.every(p => Number.isInteger(p.sector) && p.sector >= 1 && p.sector <= 20)) &&
+      (game.mode !== 'survival' || game.throwsPerTurn === undefined || Number.isInteger(game.throwsPerTurn) && game.throwsPerTurn >= 1 && game.throwsPerTurn <= 3) &&
       game.players.some(p => p.id === game.activeId) && Array.isArray(game.turns) && game.turns.every(t => t && Number.isFinite(t.score) && t.score >= 0 && game.players.some(p => p.id === t.playerId) &&
+        (game.mode !== 'survival' || t.kind === 'skip' && t.score === 0 || t.kind === 'hit' && Number.isInteger(t.score) && (t.score >= 1 && t.score <= 20 || t.score === 25 || t.score === 50) && [1, 2, 3].includes(t.multiplier)) &&
         (t.kind !== 'skip' || t.score === 0) && (t.kind !== 'visit' || game.mode === 'sectors' && Number.isInteger(t.score) && t.score <= SECTORS.length));
   }
   return { SECTORS, AVATARS, checkoutRoute, create, standings, winner, winners, finishPositions, pendingFinish, finished, skipPlayer, record, undo, edit, reconcileFinish, migrate, valid };

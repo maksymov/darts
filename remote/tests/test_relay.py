@@ -28,6 +28,12 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
     async def receive(self, ws):
         return await asyncio.wait_for(ws.receive_json(), 3)
 
+    async def test_knockout_icon_is_served_as_png(self):
+        response = await self.client.get("/assets/knockout-pins.png")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "image/png")
+        self.assertTrue((await response.read()).startswith(b"\x89PNG\r\n\x1a\n"))
+
     async def create_room(self):
         tv = await self.client.ws_connect("/ws", headers=self.tv_headers)
         await tv.send_json({"type": "create", "role": "tv"})

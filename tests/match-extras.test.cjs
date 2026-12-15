@@ -64,6 +64,16 @@ function run() {
     G.record(g,20);assert.equal(E.eventFor(g),'low');
     const sectors=G.create('sectors',501,[players[0]]);G.record(sectors,0,'miss');assert.equal(E.eventFor(sectors),'miss');
   });
+  check('Survival cards summarize the winner and damage without mutating the match',()=>{
+    const g=G.create('survival',3,players);g.players[0].sector=1;g.players[1].sector=2;
+    G.record(g,2,'hit',3);
+    const before=JSON.stringify(g),summary=E.summarize(g);
+    assert.equal(E.eventFor(g),'win');assert.equal(summary.winner.name,'Аня');
+    assert.equal(summary.winner.remaining,3);assert.equal(summary.winner.pointsOut,3);
+    assert.equal(summary.winner.eliminated,1);assert.equal(summary.best,3);
+    assert.deepEqual(summary.bestPlayers,['Аня']);assert.deepEqual(summary.rows.map(p=>summary.positions[p.id]),[1,2]);
+    assert.equal(summary.award.title,'Последний в игре');assert.equal(JSON.stringify(g),before);
+  });
   check('No consecutive identical quote for the same event',()=>{
     const g=G.create('x01',501,players);G.record(g,0);const first=E.commentFor(g);assert.notEqual(E.commentFor(g,first.text).text,first.text);
   });

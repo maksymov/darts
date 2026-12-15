@@ -1,10 +1,10 @@
-const CACHE_NAME = 'darts-release-cache-2026-12-12-v50';
+const CACHE_NAME = 'darts-release-cache-2026-12-15-v101';
 const urlsToCache = [
   '/', '/manifest.json', '/favicon.ico',
   '/app/static/game.js', '/app/static/match-extras.js', '/app/static/match-card.js', '/app/static/score-icons.js',
   '/app/static/script.js', '/app/static/style.css',
   '/app/static/img/icon-192x192.png', '/app/static/img/icon-512x512.png',
-  '/app/static/img/apple-touch-icon.png', '/app/static/img/ishak2.png',
+  '/app/static/img/apple-touch-icon.png', '/app/static/img/ishak2.png', '/app/static/img/knockout-pins.png?v=2', '/app/static/img/sector-stack.png?v=1', '/app/static/img/x01-logo.png?v=3',
   '/legacy/', '/static/script.js', '/static/style.css', '/static/jquery-3.7.0.min.js',
   '/static/fontawesome/all.min.js', '/static/bootstrap/bootstrap.bundle.min.js',
   '/static/bootstrap/scss/bootstrap.css', '/static/manifest.json',
