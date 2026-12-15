@@ -621,6 +621,7 @@
   function survivalBoardHTML(rows) {
     const active=rows.find(player=>player.id===game.activeId);
     const playerSectors=rows.filter(player=>player.remaining>0).map(player=>player.sector);
+    const opponents=rows.filter(player=>player.id!==game.activeId);
     const left=[20,5,12,9,14,11,8,16,7,19],right=[1,18,4,13,6,10,15,2,17,3];
     const maxSide=Math.max(left.filter(sector=>rows.some(p=>p.sector===sector)).length,right.filter(sector=>rows.some(p=>p.sector===sector)).length);
     const size=Math.min(.27,1/Math.max(1,maxSide));
@@ -635,7 +636,7 @@
       }
       return `<div class="survival-board-side">${players.map(({player:p},index)=>`<button class="survival-player ${p.id===game.activeId&&!G.finished(game)?'active':''} ${p.remaining===0?'eliminated':''}" style="--player-top:${(centers[index]-size/2)*100}%;--player-height:${size*100}%" data-action="player-menu" data-player="${esc(p.id)}" data-player-id="${esc(p.id)}" aria-label="${esc(p.name)}, сектор ${p.sector}, жизней ${p.remaining}, выбито игроков ${p.eliminated}, снято жизней ${p.pointsOut}. Настройки игрока"><span class="survival-sector">${p.sector}</span><span class="survival-avatar" aria-hidden="true">${esc(p.avatar)}</span><span class="survival-player-info"><strong title="${esc(p.name)}">${esc(p.name)}</strong><small>Выбил ${p.eliminated} · снял ${p.pointsOut}</small></span><span class="survival-lives" title="Осталось жизней"><span aria-hidden="true">♥ </span>${p.remaining}</span></button>`).join('')}</div>`;
     };
-    return `<section class="survival-board ${maxSide<=4?'expanded':''}" style="--survival-name-size:clamp(12px,${1.15*scale}vw,${16*scale}px);--survival-lives-size:clamp(18px,${2.05*scale}vw,${29*scale}px);--survival-avatar-size:clamp(15px,${1.5*scale}vw,${22*scale}px)" aria-label="Игроки и их сектора">${side(left)}<div class="survival-board-dartboard">${dartboardSVG(active?.sector,playerSectors)}</div>${side(right)}</section>`;
+    return `<section class="survival-board ${maxSide<=4?'expanded':''}" style="--survival-name-size:clamp(12px,${1.15*scale}vw,${16*scale}px);--survival-lives-size:clamp(18px,${2.05*scale}vw,${29*scale}px);--survival-avatar-size:clamp(15px,${1.5*scale}vw,${22*scale}px)" aria-label="Игроки и их сектора">${side(left)}<div class="survival-board-dartboard">${dartboardSVG(active?.sector,playerSectors,opponents)}</div>${side(right)}</section>`;
   }
   function survivalRecentHTML() {
     const start=Math.max(0,game.turns.length-5);
@@ -694,7 +695,7 @@
   function sectorControllerHTML(active) {
     return `<aside class="controller sector-controller"><div class="controller-heading"><strong>Ход: ${esc(active.name)}</strong><span>По секторам</span></div><div class="dartboard">${dartboardSVG(G.SECTORS[active.progress])}</div><div class="sector-side"><p class="sector-target">Ваша цель <strong>${G.SECTORS[active.progress]===50?'Яблочко · 50':G.SECTORS[active.progress]===25?'Внешний центр · 25':'Сектор '+G.SECTORS[active.progress]}</strong></p><div class="sector-buttons"><button id="sector-hit" class="primary" data-action="hit">✓ Попал! Следующий сектор</button><button data-action="sector-miss">Передать ход →</button><button class="skip-key" data-action="skip" aria-label="Пропустить ход">. <span>Пропуск</span></button></div><button class="undo-button" data-action="undo" ${!game.turns.length?'disabled':''}>↶ Отменить ход</button></div></aside>`;
   }
-  function dartboardSVG(target,playerSectors) {
+  function dartboardSVG(target,playerSectors,opponents) {
     const order=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
     const point=(r,a)=>[150+r*Math.cos(a*Math.PI/180),150+r*Math.sin(a*Math.PI/180)];
     const ring=(inner,outer,a,b)=>{const A=point(outer,a),B=point(outer,b),C=point(inner,b),D=point(inner,a);return `M${A} A${outer},${outer} 0 0 1 ${B} L${C} A${inner},${inner} 0 0 0 ${D} Z`;};
@@ -704,9 +705,12 @@
       const fill=selected?'#ffc107':playerSector?'#f8f9fa':desaturated?(i%2?'#495057':'#343a40'):i%2?'#e9ecef':'#343a40';
       const bandFill=selected?'#ffc107':desaturated?(i%2?'#6c757d':'#495057'):i%2?'#dc3545':'#198754';
       const labelFill=selected?'#ffc107':desaturated?'#868e96':'#f8f9fa';
-      return `<path d="${ring(16,119,a,b)}" fill="${fill}" stroke="#212529" stroke-width="1.2"/><path d="${ring(109,119,a,b)}" fill="${bandFill}"/><path d="${ring(66,75,a,b)}" fill="${bandFill}"/><text x="${pos[0]}" y="${pos[1]+5}" text-anchor="middle" fill="${labelFill}" font-size="${selected?'19':'13'}">${n}</text>`;
+      const opponent=opponents?.find(player=>player.sector===n);
+      const lifePos=point(92,a+9),rotation=(a+99)%360,angle=rotation>90&&rotation<=270?rotation-180:rotation;
+      const lives=opponent?`<text class="survival-board-lives" x="${lifePos[0]}" y="${lifePos[1]}" transform="rotate(${angle} ${lifePos[0]} ${lifePos[1]})" text-anchor="middle" dominant-baseline="central" fill="${opponent.remaining>0?'#212529':'#f8f9fa'}" font-size="12" font-weight="800" ${String(opponent.remaining).length>3?'textLength="22" lengthAdjust="spacingAndGlyphs"':''}>${opponent.remaining}</text>`:'';
+      return `<path d="${ring(16,119,a,b)}" fill="${fill}" stroke="#212529" stroke-width="1.2"/><path d="${ring(109,119,a,b)}" fill="${bandFill}"/><path d="${ring(66,75,a,b)}" fill="${bandFill}"/><text x="${pos[0]}" y="${pos[1]+5}" text-anchor="middle" fill="${labelFill}" font-size="${selected?'19':'13'}">${n}</text>${lives}`;
     }).join('');
-    const label=survivalBoard?`Мишень, ваш сектор ${target}, сектора игроков в игре ${playerSectors.join(', ')}`:`Мишень, подсвечена цель ${target}`;
+    const label=survivalBoard?`Мишень, ваш сектор ${target}, сектора игроков в игре ${playerSectors.join(', ')}${opponents?.length?'. Жизни соперников: '+opponents.map(player=>`сектор ${player.sector} — ${player.remaining}`).join(', '):''}`:`Мишень, подсвечена цель ${target}`;
     const outerBull=target===25?'#ffc107':survivalBoard?'#495057':'#198754';
     const innerBull=target===50?'#ffc107':survivalBoard?'#6c757d':'#dc3545';
     return `<svg viewBox="0 0 300 300" role="img" aria-label="${esc(label)}"><circle cx="150" cy="150" r="148" fill="#212529" stroke="#495057"/>${segments}<circle cx="150" cy="150" r="16" fill="${outerBull}" stroke="#212529"/><circle cx="150" cy="150" r="7" fill="${innerBull}" stroke="#212529"/></svg>`;

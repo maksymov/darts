@@ -148,7 +148,7 @@ async function run() {
 
   await check('Survival dartboard colors active players and dims other sectors', () => {
     const appScript = fs.readFileSync('app/static/script.js', 'utf8');
-    const boardFunction = appScript.match(/function dartboardSVG\(target,playerSectors\)\s*\{[\s\S]*?\n  \}/);
+    const boardFunction = appScript.match(/function dartboardSVG\(target,playerSectors,opponents\)\s*\{[\s\S]*?\n  \}/);
     assert.ok(boardFunction, 'Missing the survival dartboard renderer');
     assert.match(appScript, /rows\.filter\(player=>player\.remaining>0\)\.map\(player=>player\.sector\)/);
     const renderBoard = vm.runInNewContext(`(${boardFunction[0]})`, {esc: value => String(value)});
@@ -167,6 +167,33 @@ async function run() {
     assert.equal(survival.get(8).double, '#495057');
     assert.equal(survival.get(8).label, '#868e96');
     assert.deepEqual([...survivalSvg.matchAll(/<circle cx="150" cy="150" r="(?:16|7)" fill="([^"]+)"/g)].map(([, fill]) => fill), ['#495057','#6c757d']);
+  });
+
+  await check('Survival dartboard shows each opponent’s current lives, including zero, but not the active player', () => {
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    const board = appScript.match(/function survivalBoardHTML\(rows\) \{[\s\S]*?\n  \}/);
+    const dartboard = appScript.match(/function dartboardSVG\(target,playerSectors,opponents\)\s*\{[\s\S]*?\n  \}/);
+    assert.ok(board && dartboard);
+    const context = {game:{activeId:'p1'}, G:{finished:()=>false}, esc:String};
+    context.dartboardSVG = vm.runInNewContext(`(${dartboard[0]})`, context);
+    const render = vm.runInNewContext(`(${board[0]})`, context);
+    const players = [
+      {id:'p1',sector:1,name:'Первый',avatar:'1',remaining:10},
+      {id:'p2',sector:4,name:'Второй',avatar:'2',remaining:9},
+      {id:'p3',sector:20,name:'Третий',avatar:'3',remaining:0},
+      {id:'p4',sector:3,name:'Четвёртый',avatar:'4',remaining:12345}
+    ];
+    const values = output => [...output.matchAll(/class="survival-board-lives"[^>]*>(\d+)<\/text>/g)].map(([,value])=>Number(value));
+    const initial = render(players);
+    assert.deepEqual(values(initial), [0,9,12345]);
+    assert.match(initial, /textLength="22" lengthAdjust="spacingAndGlyphs">12345/);
+    assert.match(initial, /сектор 4 — 9/);
+    players[1].remaining = 7;
+    context.game.activeId = 'p2';
+    const next = render(players);
+    assert.deepEqual(values(next), [0,10,12345]);
+    assert.doesNotMatch(next, /сектор 4 — 7/);
+    assert.deepEqual(values(context.dartboardSVG(4)), []);
   });
 
   await check('Survival renders its keypad and submit button in the mobile score controls', () => {
