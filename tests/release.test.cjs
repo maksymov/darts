@@ -29,13 +29,20 @@ async function run() {
 
   await check('Phone remote control button uses a monochrome SVG icon', () => {
     const appStyle = fs.readFileSync('app/static/style.css', 'utf8');
-    const remoteButton = appHtml.match(/<button class="icon-button" data-action="remote-connect"[^>]*>[\s\S]*?<\/button>/)?.[0];
-    assert.ok(remoteButton);
-    assert.match(remoteButton, /aria-label="Подключить телефон"/);
-    assert.match(remoteButton, /<svg viewBox="0 0 24 24"[^>]*stroke="currentColor"/);
-    assert.doesNotMatch(remoteButton, /📱/);
+    const appScript = fs.readFileSync('app/static/script.js', 'utf8');
+    for (const entry of [html,appHtml]) {
+      const remoteButton = entry.match(/<button class="icon-button" data-action="remote-connect"[^>]*>[\s\S]*?<\/button>/)?.[0];
+      assert.ok(remoteButton);
+      assert.match(remoteButton, /aria-label="Подключить телефон"/);
+      assert.match(remoteButton, /<svg viewBox="0 0 24 24"[^>]*stroke="currentColor"/);
+      assert.doesNotMatch(remoteButton, /📱/);
+    }
+    assert.match(appScript, /const remoteButton = '<button[^;]+<svg viewBox="0 0 24 24"[^>]*stroke="currentColor"/);
+    assert.doesNotMatch(appScript, /нажмите 📱/);
     assert.match(appStyle, /\.header-actions \.icon-button\{display:grid;place-items:center\}/);
     assert.match(appStyle, /\.header-actions \.icon-button svg\{width:22px;height:22px\}/);
+    assert.match(appStyle, /\.icon-button\[data-action=remote-connect\]\{display:grid;place-items:center\}/);
+    assert.match(appStyle, /\.icon-button\[data-action=remote-connect\] svg\{width:22px;height:22px\}/);
   });
 
   await check('Full help covers both game modes, settings and controls', () => {

@@ -371,7 +371,7 @@
     if(view!=='game'||!commentator||!poorCommentEvents.has(event)||comment.event!==event)hideCommentatorToast();
     $('main').innerHTML = view === 'home' ? homeHTML() : view === 'help' ? helpHTML() : view === 'settings' ? settingsHTML() : gameHTML();
     if (view === 'game') {
-      const remoteButton = '<button class="icon-button" data-action="remote-connect" aria-label="Подключить телефон" title="Подключить телефон">📱</button>';
+      const remoteButton = '<button class="icon-button" data-action="remote-connect" aria-label="Подключить телефон" title="Подключить телефон"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M10 5h4M11 18.5h2"/></svg></button>';
       document.querySelector('.tv-game-tools').insertAdjacentHTML('beforeend',remoteButton);
       document.querySelector('.match-tools').insertAdjacentHTML('beforeend',remoteButton);
     }
@@ -731,7 +731,7 @@
   function renderReleaseWelcomePage(page) {
     releaseWelcomePage=page;
     const pages=[
-      {title:'Телефон — пульт, телевизор — табло',text:'Откройте игру на телевизоре, нажмите 📱 и отсканируйте QR-код телефоном. Вводите результаты с телефона, а счёт и игроки останутся на большом экране.'},
+      {title:'Телефон — пульт, телевизор — табло',text:'Откройте игру на телевизоре, нажмите кнопку «Подключить телефон» и отсканируйте QR-код. Вводите результаты с телефона, а счёт и игроки останутся на большом экране.'},
       {title:'Новый режим — «Выбивание»',text:'Игрокам случайно назначаются сектора. По очереди бросайте до трёх дротиков (число можно изменить): попадание по своему сектору отнимает жизни. Последний оставшийся игрок побеждает.'}
     ];
     const current=pages[page];

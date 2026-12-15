@@ -922,3 +922,5 @@
 .skip-key span{font-size:inherit}
 .header-actions .icon-button{display:grid;place-items:center}
 .header-actions .icon-button svg{width:22px;height:22px}
+.icon-button[data-action=remote-connect]{display:grid;place-items:center}
+.icon-button[data-action=remote-connect] svg{width:22px;height:22px}
